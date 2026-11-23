@@ -1,582 +1,200 @@
-#include "./internal.h"
+#include "./chimatools_internal.h"
 
-#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_STATIC
-#define STBI_NO_FAILURE_STRINGS
-#define STBI_ONLY_PNG
-#define STBI_ONLY_JPEG
-#define STBI_ONLY_BMP
-#define STBI_ONLY_GIF
-#include "./stb/stb_image.h"
+#include <stdio.h>
+#include <string.h>
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#define STB_IMAGE_WRITE_STATIC
-#include "./stb/stb_image_write.h"
-
-#define STB_RECT_PACK_IMPLEMENTATION
-#define STBRP_STATIC
-#include "./stb/stb_rect_pack.h"
-
-chima_u32 chima_set_atlas_initial(chima_context chima, chima_u32 initial) {
-  CHIMA_ASSERT(chima != NULL && "Invalid chima context");
-  CHIMA_ASSERT(initial > 0 && "Invalid atlas initial size");
-  chima_u32 old = chima->atlas_initial;
-  chima->atlas_initial = initial;
-  return old;
-}
-
-chima_f32 chima_set_atlas_factor(chima_context chima, chima_f32 factor) {
-  CHIMA_ASSERT(chima != NULL && "Invalid chima context");
-  CHIMA_ASSERT(factor >= 1.0f && "Invalid atlas grow factor");
-  chima_f32 old = chima->atlas_grow_fac;
-  chima->atlas_grow_fac = factor;
-  return old;
-}
-
-chima_bool chima_set_flip_y(chima_context chima, chima_bool flip_y) {
-  CHIMA_ASSERT(chima != NULL && "Invalid chima context");
-  chima_bool old = chima->flags & CHIMA_CTX_FLAG_FLIP_Y;
-  chima->flags = CHIMA_SET_FLAG(flip_y, chima->flags, CHIMA_CTX_FLAG_FLIP_Y);
-  return old;
-}
-
-chima_result chima_gen_blank_image(chima_context chima, chima_image* image, chima_u32 width,
-                                   chima_u32 height, chima_u32 channels, chima_image_depth depth,
-                                   chima_color background_color) {
-  if (!chima || !image || !width || !height) {
-    return CHIMA_INVALID_VALUE;
+CHIMA_API chima_Image chima_blank_image(uint32_t width, uint32_t height, chima_ImageDepth depth,
+                                        const chima_Color4* color) {
+  if (depth != CHIMA_DEPTH_8U || depth != CHIMA_DEPTH_16U || depth != CHIMA_DEPTH_32F) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
   }
-
-  channels = CHIMA_CLAMP(channels, 1, 4);
-  background_color.r = CHIMA_CLAMP(background_color.r, 0.f, 1.f);
-  background_color.g = CHIMA_CLAMP(background_color.g, 0.f, 1.f);
-  background_color.b = CHIMA_CLAMP(background_color.b, 0.f, 1.f);
-  background_color.a = CHIMA_CLAMP(background_color.a, 0.f, 1.f);
-
-  memset(image, 0, sizeof(*image));
-  chima_size image_size = (chima_size)(width * height * channels);
-  // TODO: Fill the bitmap with color in a more efficient way?
-  switch (depth) {
-    case CHIMA_DEPTH_8U: {
-      chima_u8* data = CHIMA_CALLOC(image_size, sizeof(chima_u8));
-      if (!data) {
-        return CHIMA_ALLOC_FAILURE;
-      }
-      const chima_u8 colors[] = {
-        (chima_u8)floorf(background_color.r * 0xFF),
-        (chima_u8)floorf(background_color.g * 0xFF),
-        (chima_u8)floorf(background_color.b * 0xFF),
-        (chima_u8)floorf(background_color.a * 0xFF),
-      };
-      for (chima_size pixel = 0; pixel < image_size; pixel += channels) {
-        memcpy(data + pixel, colors, channels);
-      }
-      image->data = data;
-    } break;
-    case CHIMA_DEPTH_16U: {
-      chima_u16* data = CHIMA_CALLOC(image_size, sizeof(chima_u16));
-      if (!data) {
-        return CHIMA_ALLOC_FAILURE;
-      }
-      const chima_u16 colors[] = {
-        (chima_u16)floorf(background_color.r * 0xFFFF),
-        (chima_u16)floorf(background_color.g * 0xFFFF),
-        (chima_u16)floorf(background_color.b * 0xFFFF),
-        (chima_u16)floorf(background_color.a * 0xFFFF),
-      };
-      for (chima_size pixel = 0; pixel < image_size; pixel += channels) {
-        memcpy(data + pixel, colors, channels);
-      }
-      image->data = data;
-    } break;
-    case CHIMA_DEPTH_32F: {
-      chima_f32* data = CHIMA_CALLOC(image_size, sizeof(chima_f32));
-      if (!data) {
-        return CHIMA_ALLOC_FAILURE;
-      }
-      for (chima_size pixel = 0; pixel < image_size; pixel += channels) {
-        memcpy(data + pixel, &background_color, channels);
-      }
-      image->data = data;
-    } break;
-    default:
-      return CHIMA_INVALID_VALUE;
+  width = width == 0 ? 1 : width;
+  height = height == 0 ? 1 : height;
+  const size_t size = (width * height * depth);
+  chima_Image image = CHIMA_MALLOC(size);
+  if (!image) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_OUT_OF_MEMORY);
   }
-  image->extent.width = width;
-  image->extent.height = height;
-  image->channels = channels;
-  image->depth = depth;
-
-  return CHIMA_NO_ERROR;
-}
-
-#define ATLAS_MAX_SIZE 16384
-
-chima_result chima_gen_atlas_image(chima_context chima, chima_image* atlas, chima_rect* sprites,
-                                   chima_u32 padding, chima_color background_color,
-                                   const chima_image* images, chima_size image_count) {
-  if (!chima || !atlas || !sprites) {
-    return CHIMA_INVALID_VALUE;
-  }
-  if (!images || !image_count) {
-    return CHIMA_INVALID_VALUE;
-  }
-  const chima_image_depth depth = images[0].depth;
-  const chima_u32 channels = images[0].channels;
-  chima_result ret = CHIMA_NO_ERROR;
-
-  stbrp_rect* rects = CHIMA_CALLOC(image_count, sizeof(stbrp_rect));
-  if (!rects) {
-    return CHIMA_ALLOC_FAILURE;
-  }
-
-  memset(rects, 0, image_count * sizeof(stbrp_rect));
-  for (size_t i = 0; i < image_count; ++i) {
-    if (images[i].depth != depth || images[i].channels != channels) {
-      ret = CHIMA_INVALID_VALUE;
-      goto free_rects;
-    }
-    rects[i].w = images[i].extent.width + padding;
-    rects[i].h = images[i].extent.height + padding;
-  }
-
-  const chima_size node_count = image_count;
-  stbrp_node* nodes = CHIMA_CALLOC(node_count, sizeof(stbrp_node));
-  if (!nodes) {
-    ret = CHIMA_ALLOC_FAILURE;
-    goto free_rects;
-  }
-
-  chima_u32 atlas_size = chima->atlas_initial;
-  while (atlas_size <= ATLAS_MAX_SIZE) {
-    stbrp_context stbrp;
-    stbrp_init_target(&stbrp, atlas_size, atlas_size, nodes, node_count);
-    if (stbrp_pack_rects(&stbrp, rects, image_count)) {
-      goto copy_texels;
-    }
-    atlas_size = roundf(atlas_size * chima->atlas_grow_fac);
-  }
-  ret = CHIMA_PACKING_FAILED;
-  goto free_nodes;
-
-copy_texels:
-  ret =
-    chima_gen_blank_image(chima, atlas, atlas_size, atlas_size, channels, depth, background_color);
-  if (ret) {
-    goto free_nodes;
-  }
-
-  for (chima_size i = 0; i < image_count; ++i) {
-    sprites[i].width = images[i].extent.width;
-    sprites[i].height = images[i].extent.height;
-    sprites[i].x = (chima_u32)rects[i].x;
-    sprites[i].y = (chima_u32)rects[i].y;
-    ret = chima_composite_image(atlas, images + i, sprites[i].x, sprites[i].y);
-    if (ret) {
-      break; // propagate error
+  if (color) {
+    // TODO
+  } else {
+    if (depth == CHIMA_DEPTH_32F) {
+      // TODO
+    } else {
+      memset(CHIMA__IMAGE_DATA(image), 0xFF, size); // white image
     }
   }
 
-free_nodes:
-  CHIMA_FREE(nodes);
-free_rects:
-  CHIMA_FREE(rects);
-  return ret;
+  return image;
 }
 
-chima_result chima_load_image_file(chima_context chima, chima_image* image, chima_image_depth d,
-                                   FILE* f) {
-  if (!chima || !f || !image) {
-    return CHIMA_INVALID_VALUE;
+CHIMA_API chima_Image chima_load_image_stream(const chima_StreamFunc* func, void* src,
+                                              chima_ImageDepth depth, uint32_t flags) {
+  if (!func || !func->read || !func->seek || !func->tell || !func->eof) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
   }
-
-  stbi_user_alloc al;
-  al.user = chima->mem_user;
-  al.malloc = chima->mem_alloc;
-  al.realloc = chima->mem_realloc;
-  al.free = chima->mem_free;
-  void* data = NULL;
-  int w, h, comp;
-  int flip_y = (chima->flags & CHIMA_CTX_FLAG_FLIP_Y);
-  switch (d) {
-    case CHIMA_DEPTH_8U: {
-      data = stbi_load_from_file(&al, f, &w, &h, &comp, 0, flip_y);
-    } break;
-    case CHIMA_DEPTH_16U: {
-      data = stbi_load_from_file_16(&al, f, &w, &h, &comp, 0, flip_y);
-    } break;
-    case CHIMA_DEPTH_32F: {
-      data = stbi_loadf_from_file(&al, f, &w, &h, &comp, 0, flip_y);
-    } break;
-    default:
-      return CHIMA_INVALID_VALUE;
+  if (depth != CHIMA_DEPTH_8U || depth != CHIMA_DEPTH_16U || depth != CHIMA_DEPTH_32F) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
   }
-  if (!data) {
-    return CHIMA_IMAGE_PARSE_FAILURE;
-  }
-
-  CHIMA_ASSERT(w > 0 && h > 0);
-  CHIMA_ASSERT(comp > 0);
-
-  memset(image, 0, sizeof(chima_image));
-  image->extent.width = (chima_u32)w;
-  image->extent.height = (chima_u32)h;
-  image->channels = (chima_u32)comp;
-  image->data = data;
-  image->depth = d;
-
-  return CHIMA_NO_ERROR;
+  chima__Stream str;
+  str.func = *func;
+  str.src = src;
+  str.status = CHIMA_OK;
+  // TODO
+  return CHIMA_ENCODE_ERROR(CHIMA_ERROR_UNSUPPORTED);
 }
 
-chima_result chima_load_image(chima_context chima, chima_image* image, chima_image_depth depth,
-                              const char* path) {
-  if (!chima || !path || !image) {
-    return CHIMA_INVALID_VALUE;
+const chima_StreamFunc chima__file_io = (chima_StreamFunc){
+  .read = (PFN_chima_read_func)fread,
+  .seek = (PFN_chima_seek_func)fseek,
+  .tell = (PFN_chima_tell_func)ftell,
+  .eof = (PFN_chima_eof_func)feof,
+};
+static_assert(CHIMA_SEEK_CUR == SEEK_CUR, "SEEK_CUR mismatch");
+static_assert(CHIMA_SEEK_END == SEEK_END, "SEEK_END mismatch");
+static_assert(CHIMA_SEEK_SET == SEEK_SET, "SEEK_SET mismatch");
+
+CHIMA_API chima_Image chima_load_image_file(const char* path, chima_ImageDepth depth,
+                                            uint32_t flags) {
+  if (!path) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
+  }
+  return chima_load_image_filen(path, strlen(path), depth, flags);
+}
+
+CHIMA_API chima_Image chima_load_image_filen(const char* path, size_t path_len,
+                                             chima_ImageDepth depth, uint32_t flags) {
+  if (!path || !path_len) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
   }
 
-  FILE* f = fopen(path, "rb");
+  char* path_ptr = CHIMA_MALLOC(path_len + 1);
+  if (!path_ptr) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_OUT_OF_MEMORY);
+  }
+  memcpy(path_ptr, path, path_len);
+  path_ptr[path_len] = '\0';
+
+  FILE* f = fopen(path_ptr, "rb");
   if (!f) {
-    return CHIMA_FILE_OPEN_FAILURE;
+    CHIMA_FREE(path_ptr, path_len + 1);
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_IO);
   }
-  chima_result ret = chima_load_image_file(chima, image, depth, f);
+  chima_Image image = chima_load_image_stream(&chima__file_io, f, depth, flags);
   fclose(f);
-  return ret;
+  CHIMA_FREE(path_ptr, path_len + 1);
+  return image;
 }
 
-chima_result chima_load_image_mem(chima_context chima, chima_image* image, chima_image_depth depth,
-                                  const chima_u8* buffer, size_t buffer_len) {
-  if (!chima || !buffer || !buffer_len || !image) {
-    return CHIMA_INVALID_VALUE;
-  }
-
-  stbi_user_alloc al;
-  al.user = chima->mem_user;
-  al.malloc = chima->mem_alloc;
-  al.realloc = chima->mem_realloc;
-  al.free = chima->mem_free;
-  void* data = NULL;
-  int w, h, comp;
-  int flip_y = (chima->flags & CHIMA_CTX_FLAG_FLIP_Y);
-
-  switch (depth) {
-    case CHIMA_DEPTH_8U: {
-      data = stbi_load_from_memory(&al, buffer, buffer_len, &w, &h, &comp, 0, flip_y);
-    } break;
-    case CHIMA_DEPTH_16U: {
-      data = stbi_load_16_from_memory(&al, buffer, buffer_len, &w, &h, &comp, 0, flip_y);
-    } break;
-    case CHIMA_DEPTH_32F: {
-      data = stbi_loadf_from_memory(&al, buffer, buffer_len, &w, &h, &comp, 0, flip_y);
-    } break;
-    default:
-      return CHIMA_INVALID_VALUE;
-  }
-  if (!data) {
-    return CHIMA_IMAGE_PARSE_FAILURE;
-  }
-
-  CHIMA_ASSERT(w > 0 && h > 0);
-  CHIMA_ASSERT(comp > 0);
-
-  memset(image, 0, sizeof(chima_image));
-  image->channels = (chima_u32)comp;
-  image->extent.height = (chima_u32)h;
-  image->extent.width = (chima_u32)w;
-  image->data = data;
-  image->depth = depth;
-
-  return CHIMA_NO_ERROR;
+static size_t mem_read(void* buff, size_t sz, size_t nmemb, chima__MemStream* m) {
+  // TODO
 }
 
-chima_size chima__write_atlas_file(chima_context chima, FILE* f, chima_u32 w, chima_u32 h,
-                                   chima_u32 ch, chima_image_format format, const void* data) {
-  chima_size wrt;
-  int flip_y = (chima->flags & CHIMA_CTX_FLAG_FLIP_Y);
-  switch (format) {
-    case CHIMA_FILE_FORMAT_RAW: {
-      wrt = fwrite(data, w*h*ch, 1, f);
-    } break;
-    case CHIMA_FILE_FORMAT_PNG: {
-      chima_size stride = w*ch;
-      stbiw_user_alloc al;
-      al.user = chima->mem_user;
-      al.malloc = chima->mem_alloc;
-      al.realloc = chima->mem_realloc;
-      al.free = chima->mem_free;
-      wrt = stbi_write_png_file(&al, f, w, h, ch, data, stride, flip_y, 8, -1);
-    } break;
-    case CHIMA_FILE_FORMAT_BMP: {
-      wrt = stbi_write_bmp_file(f, w, h, ch, data, flip_y);
-    } break;
-    case CHIMA_FILE_FORMAT_TGA: {
-      wrt = stbi_write_tga_file(f, w, h, ch, data, flip_y, 1);
-    } break;
-    default:
-      CHIMA_UNREACHABLE();
-  }
-  return wrt;
+static int mem_seek(chima__MemStream* m, long offset, int origin) {
+  // TODO
 }
 
-chima_result chima_write_image_file(chima_context chima, const chima_image* image,
-                                    chima_image_format format, FILE* f) {
-  if (!chima || !image || !f) {
-    return CHIMA_INVALID_VALUE;
-  }
-
-  int flip_y = (chima->flags & CHIMA_CTX_FLAG_FLIP_Y);
-  int wrt;
-  switch (format) {
-    case CHIMA_FILE_FORMAT_PNG: {
-      chima_size stride= image->extent.width * image->channels;
-      stbiw_user_alloc al;
-      al.user = chima->mem_user;
-      al.malloc = chima->mem_alloc;
-      al.realloc = chima->mem_realloc;
-      al.free = chima->mem_free;
-      wrt = stbi_write_png_file(&al, f, image->extent.width, image->extent.height, image->channels,
-                           image->data, stride, flip_y, 8, -1);
-      break;
-    }
-    case CHIMA_FILE_FORMAT_BMP: {
-      wrt = stbi_write_bmp_file(f, image->extent.width, image->extent.height, image->channels,
-                           image->data, flip_y);
-      break;
-    }
-    case CHIMA_FILE_FORMAT_TGA: {
-      wrt = stbi_write_tga_file(f, image->extent.width, image->extent.height, image->channels,
-                           image->data, flip_y, 1);
-      break;
-    }
-    case CHIMA_FILE_FORMAT_RAW: {
-      wrt = fwrite(image->data, image->extent.width*image->extent.height*image->channels, 1, f);
-    } break;
-    default:
-      return CHIMA_INVALID_VALUE;
-  }
-  return wrt ? CHIMA_NO_ERROR : CHIMA_FILE_WRITE_FAILURE;
+static long mem_tell(chima__MemStream* m) {
+  // TODO
 }
 
-chima_result chima_write_image(chima_context chima, const chima_image* image,
-                               chima_image_format format, const char* path) {
-  if (!chima || !image || !path) {
-    return CHIMA_INVALID_VALUE;
-  }
-
-  FILE* f = fopen(path, "wb");
-  if (!f) {
-    return CHIMA_FILE_OPEN_FAILURE;
-  }
-  chima_result ret = chima_write_image_file(chima, image, format, f);
-  fclose(f);
-  return ret;
+static int mem_eof(chima__MemStream* m) {
+  // TODO
 }
 
-chima_result chima_composite_image(chima_image* dst, const chima_image* src, chima_u32 xpos,
-                                   chima_u32 ypos) {
-  if (!dst || !src) {
-    return CHIMA_INVALID_VALUE;
+const chima_StreamFunc chima__mem_io = (chima_StreamFunc){
+  .read = (PFN_chima_read_func)mem_read,
+  .seek = (PFN_chima_seek_func)mem_seek,
+  .tell = (PFN_chima_tell_func)mem_tell,
+  .eof = (PFN_chima_eof_func)mem_eof,
+};
+
+CHIMA_API chima_Image chima_load_image_memory(const void* data, size_t size,
+                                              chima_ImageDepth depth, uint32_t flags) {
+  if (!data || !size) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
   }
-  CHIMA_ASSERT(src->depth == CHIMA_DEPTH_8U && "TODO");
-  CHIMA_ASSERT(dst->depth == CHIMA_DEPTH_8U && "TODO");
-
-  const chima_size dst_w = dst->extent.width, dst_h = dst->extent.height, dst_ch = dst->channels;
-  chima_u8* dst_row_start = dst->data + (ypos * dst_w + xpos) * dst_ch;
-  chima_u8* dst_end = dst->data + dst_w * dst_h * dst_ch;
-
-  const chima_size src_w = src->extent.width, src_h = src->extent.height, src_ch = src->channels;
-  const chima_size src_row_pixels = xpos + src_w > dst_w ? dst_w - xpos : src_w;
-  chima_size written_rows = 0;
-
-  while (dst_row_start < dst_end && written_rows < src_h) {
-    chima_u8* src_row_start = src->data + (written_rows * src_w * src_ch);
-    for (chima_size pixel = 0; pixel < src_row_pixels; ++pixel) {
-      chima_u8* dst_pixel = dst_row_start + (pixel * dst_ch);
-      chima_u8* src_pixel = src_row_start + (pixel * src_ch);
-
-      chima_f32 src_alpha = src_ch == 4 ? (chima_f32)(src_pixel[3]) / 256.f : 1.f;
-      chima_f32 dst_alpha = dst_ch == 4 ? (chima_f32)(dst_pixel[3]) / 256.f : 1.f;
-      chima_f32 comp_alpha = src_alpha + dst_alpha * (1.f - src_alpha);
-      for (chima_u32 i = 0; i < dst_ch; ++i) {
-        chima_f32 dst_blend =
-          dst_pixel[i] * dst_alpha * (1.f - src_alpha) + src_pixel[i] * src_alpha;
-        dst_pixel[i] = (chima_u8)roundf(dst_blend / comp_alpha);
-      }
-    }
-    ++written_rows;
-    dst_row_start += dst_w * dst_ch;
-  }
-
-  return CHIMA_NO_ERROR;
+  chima__MemStream str;
+  str.data = data;
+  str.size = size;
+  str.pos = 0;
+  return chima_load_image_stream(&chima__mem_io, &str, depth, flags);
 }
 
-void chima_destroy_image(chima_context chima, chima_image* image) {
+CHIMA_API void chima_destroy_image(chima_Image image) {
   if (!image) {
     return;
   }
-  CHIMA_FREE(image->data); // stbi_image_free just calls alloc->free()
-  memset(image, 0, sizeof(chima_image));
+  const size_t size = (image->width * image->height * image->depth) + sizeof(struct chima_Image_T);
+  CHIMA_FREE(image, size);
 }
 
-typedef struct gif_node {
-  uint32_t width;
-  uint32_t height;
-  uint32_t channels;
-  int delay;
-  void* data;
-  struct gif_node* next;
-} gif_node;
-
-chima_result chima_load_image_anim_file(chima_context chima, chima_image_anim* anim, FILE* f) {
-  if (!chima || !anim || !f) {
-    return CHIMA_INVALID_VALUE;
-  }
-
-  stbi_user_alloc al;
-  al.user = chima->mem_user;
-  al.malloc = chima->mem_alloc;
-  al.realloc = chima->mem_realloc;
-  al.free = chima->mem_free;
-
-  stbi__context stbi;
-  stbi__start_file(&stbi, f);
-  stbi.al = &al;
-
-  stbi__result_info ri;
-  memset(&ri, 0, sizeof(ri));
-  ri.bits_per_channel = 8;
-  ri.channel_order = STBI_ORDER_RGB;
-  ri.num_channels = 0;
-
-  if (!stbi__gif_test(&stbi)) {
-    return CHIMA_UNSUPPORTED_FORMAT;
-  }
-
-  int comp = 0;
-
-  stbi__gif gif;
-  memset(&gif, 0, sizeof(gif));
-  void* data = NULL;
-  uint8_t* two_back = NULL;
-  chima_result ret = CHIMA_NO_ERROR;
-
-  // https://gist.github.com/urraka/685d9a6340b26b830d49
-  gif_node head;
-  memset(&head, 0, sizeof(head));
-  chima_u32 image_count = 0;
-  gif_node* curr_node = NULL;
-  chima_bool free_images = CHIMA_FALSE;
-  while ((data = stbi__gif_load_next(&stbi, &gif, &comp, 0, two_back)) != NULL) {
-    CHIMA_ASSERT(comp);
-    if (data == &stbi) {
-      data = NULL;
-      break;
-    }
-
-    if (!curr_node) {
-      curr_node = &head; // First image
-    } else {
-      gif_node* node = CHIMA_MALLOC(sizeof(gif_node));
-      if (!node) {
-        ret = CHIMA_ALLOC_FAILURE;
-        free_images = CHIMA_TRUE;
-        goto free_nodes;
-      }
-      memset(node, 0, sizeof(gif_node));
-      curr_node->next = node;
-      curr_node = node;
-    }
-
-    chima_size image_sz = comp * gif.w * gif.h;
-    curr_node->data = CHIMA_MALLOC(image_sz);
-    if (!curr_node->data) {
-      ret = CHIMA_ALLOC_FAILURE;
-      free_images = CHIMA_TRUE;
-      goto free_nodes;
-    }
-    memcpy(curr_node->data, data, image_sz);
-    curr_node->width = gif.w;
-    curr_node->height = gif.h;
-    curr_node->channels = comp;
-    curr_node->delay = gif.delay;
-
-    ++image_count;
-  }
-  CHIMA_FREE(gif.out);
-  CHIMA_FREE(gif.history);
-  CHIMA_FREE(gif.background);
-
-  chima_image* images = CHIMA_CALLOC(image_count, sizeof(chima_image));
-  if (!images) {
-    ret = CHIMA_ALLOC_FAILURE;
-    free_images = CHIMA_TRUE;
-    goto free_nodes;
-  }
-  chima_u32* frametimes = CHIMA_CALLOC(image_count, sizeof(chima_u32));
-  if (!frametimes) {
-    ret = CHIMA_ALLOC_FAILURE;
-    free_images = CHIMA_TRUE;
-    CHIMA_FREE(images);
-    goto free_nodes;
-  }
-
-  memset(images, 0, image_count * sizeof(chima_image));
-  curr_node = &head;
-  size_t i = 0;
-  while (curr_node) {
-    images[i].data = curr_node->data;
-    images[i].extent.height = curr_node->height;
-    images[i].extent.width = curr_node->width;
-    images[i].channels = curr_node->channels;
-    images[i].depth = CHIMA_DEPTH_8U;
-    frametimes[i] = (chima_u32)curr_node->delay;
-    curr_node = curr_node->next;
-    ++i;
-  }
-
-  memset(anim, 0, sizeof(chima_image_anim));
-  anim->images = images;
-  anim->frametimes = frametimes;
-  anim->image_count = image_count;
-
-free_nodes:
-  curr_node = head.next;
-  while (curr_node) {
-    gif_node* node = curr_node;
-    curr_node = node->next;
-    if (node->data && free_images) {
-      CHIMA_FREE(node->data);
-    }
-    CHIMA_FREE(node);
-  }
-  if (free_images) {
-    CHIMA_FREE(head.data);
-  }
-
-  return ret;
+CHIMA_API void* chima_image_data(chima_Image image) {
+  return image ? CHIMA__IMAGE_DATA(image) : NULL;
 }
 
-chima_result chima_load_image_anim(chima_context chima, chima_image_anim* anim, const char* path) {
-  if (!chima || !path || !anim) {
-    return CHIMA_INVALID_VALUE;
-  }
-
-  FILE* f = fopen(path, "rb");
-  if (!f) {
-    return CHIMA_FILE_OPEN_FAILURE;
-  }
-  chima_result ret = chima_load_image_anim_file(chima, anim, f);
-  fclose(f);
-  return ret;
+CHIMA_API uint32_t chima_image_width(chima_Image image) {
+  return image ? image->width : 0;
 }
 
-void chima_destroy_image_anim(chima_context chima, chima_image_anim* anim) {
+CHIMA_API uint32_t chima_image_height(chima_Image image) {
+  return image ? image->height : 0;
+}
+
+CHIMA_API chima_ImageDepth chima_image_depth(chima_Image image) {
+  return image ? image->depth : CHIMA_DEPTH_8U;
+}
+
+CHIMA_API chima_ImageAnim chima_load_anim_file(const char* path, chima_ImageDepth depth,
+                                               uint32_t flags) {
+  if (!path) {
+    return CHIMA_ENCODE_ERROR(CHIMA_ERROR_INVALID_ARGUMENT);
+  }
+  return chima_load_anim_filen(path, strlen(path), depth, flags);
+}
+
+CHIMA_API chima_ImageAnim chima_load_anim_filen(const char* path, size_t path_len,
+                                                chima_ImageDepth depth, uint32_t flags) {
+  chima_Arena* arena = NULL;
+  chima_Status err = CHIMA_OK;
+#define RET_ERR(_err) \
+  err = _err;         \
+  goto on_err
+
+  arena = chima__create_arena(CHIMA_ARENA_DEFAULT_BLOCK_SIZE);
+  if (!arena) {
+    RET_ERR(CHIMA_ERROR_OUT_OF_MEMORY);
+  }
+  chima_ImageAnim anim = chima__arena_alloc(arena, sizeof(struct chima_ImageAnim_T));
+  if (!anim) {
+    RET_ERR(CHIMA_ERROR_OUT_OF_MEMORY);
+  }
+  anim->arena = arena;
+
+  // TODO: load gif with stb_image
+  return anim;
+
+on_err:
+  if (arena) {
+    chima__destroy_arena(arena);
+  }
+  return CHIMA_ENCODE_ERROR(err);
+#undef RET_ERR
+}
+
+CHIMA_API void chima_destroy_anim(chima_ImageAnim anim) {
   if (!anim) {
     return;
   }
-  for (size_t i = 0; i < anim->image_count; ++i) {
-    CHIMA_FREE(anim->images[i].data);
+  chima__destroy_arena(anim->arena);
+}
+
+CHIMA_API chima_Status chima_anim_data(chima_ImageAnim anim, const chima_AnimEntry** entries_out,
+                                       size_t* entry_count) {
+  if (!anim || !entries_out || !entry_count) {
+    return CHIMA_ERROR_INVALID_ARGUMENT;
   }
-  CHIMA_FREE(anim->images);
-  CHIMA_FREE(anim->frametimes);
-  memset(anim, 0, sizeof(chima_image_anim));
+  *entries_out = anim->images;
+  *entry_count = anim->image_count;
+  return CHIMA_OK;
 }

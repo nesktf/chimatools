@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-set(CHIMA_VER_MAJ 1)
-set(CHIMA_VER_MIN 0)
+set(CHIMA_VER_MAJ 0)
+set(CHIMA_VER_MIN 2)
 set(CHIMA_VER_REV 0)
 
 set(CHIMA_VER "${CHIMA_VER_MAJ}.${CHIMA_VER_MIN}.${CHIMA_VER_REV}")
@@ -10,6 +10,7 @@ set(CHIMA_VER "${CHIMA_VER_MAJ}.${CHIMA_VER_MIN}.${CHIMA_VER_REV}")
 option(CHIMA_EMBED_GIT "Embed git info in version string" ON)
 option(CHIMA_SHARED_BUILD "Shared object build" OFF)
 option(CHIMA_BUILD_EXAMPLES "Build chimatools examples" OFF)
+option(CHIMA_BUILD_TESTS "Build chimatools tests" OFF)
 
 set(CHIMA_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(CHIMA_SOURCE_DIR "${CHIMA_DIR}/src")
