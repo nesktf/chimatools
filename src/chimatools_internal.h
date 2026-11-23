@@ -75,6 +75,9 @@ typedef struct chima__MemStream {
 extern const chima_StreamFunc chima__mem_io;
 extern const chima_StreamFunc chima__file_io;
 
+uint8_t* chima__encode_png(const void* pixels, uint32_t width, uint32_t height, uint8_t channels,
+                           chima_ImageDepth depth, size_t* out_len, chima_Arena* arena);
+
 struct chima_Image_T {
   uint32_t width, height;
   chima_ImageDepth depth;

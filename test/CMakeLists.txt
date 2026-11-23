@@ -11,10 +11,8 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} $ENV{CFLAGS} -Wall -Wextra -Wpedantic -Wno-p
 set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS} -O0 -g2 -ggdb -fsanitize=address,leak")
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS} -O3")
 
-set(MODELS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../models")
-get_filename_component(MODELS_DIR "${MODELS_DIR}" ABSOLUTE)
-
-configure_file("${CMAKE_CURRENT_SOURCE_DIR}/paths.h.in" "${CMAKE_CURRENT_BINARY_DIR}/paths.h" @ONLY)
+set(CHIMA_TEST_DATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../examples/data")
+get_filename_component(CHIMA_TEST_DATA_DIR "${CHIMA_TEST_DATA_DIR}" ABSOLUTE)
 
 file(GLOB CHIMA_TEST_SRC "${CMAKE_CURRENT_SOURCE_DIR}/*.c")
 
@@ -39,5 +37,6 @@ target_include_directories(${PROJECT_NAME}
   "${munit_SOURCE_DIR}"
 )
 target_link_libraries(${PROJECT_NAME} PRIVATE chimatools)
-#target_compile_definitions(${PROJECT_NAME} PRIVATE -DTESTFILES=\"${TESTFILES}\")
+target_compile_definitions(${PROJECT_NAME} PRIVATE -DCHIMA_TEST_DATA_DIR=\"${CHIMA_TEST_DATA_DIR}\")
 enable_testing()
+add_test(NAME ${PROJECT_NAME} COMMAND ${PROJECT_NAME})

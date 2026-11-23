@@ -13,14 +13,16 @@ description = {
 
 dependencies = {
   "lua == 5.1",
-  "fennel",
 }
 
 build = {
   type = "builtin",
   modules = {
-    ["chimatools"] = "build/lua/chimatools/init.lua",
-    ["chimatools.lib"] = "build/lua/chimatools/lib.lua",
-    ["chimatools.sprite"] = "build/lua/chimatools/sprite.lua",
+    ["chimatools"] = "lua/chimatools/init.lua",
+    ["chimatools.lib"] = "lua/chimatools/lib.lua",
+    ["chimatools.image"] = "lua/chimatools/image.lua",
+    ["chimatools.anim"] = "lua/chimatools/anim.lua",
+    ["chimatools.atlas"] = "lua/chimatools/atlas.lua",
+    ["chimatools.spritesheet"] = "lua/chimatools/spritesheet.lua",
   },
 }

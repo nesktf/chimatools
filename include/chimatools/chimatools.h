@@ -153,11 +153,16 @@ CHIMA_API void* chima_image_data(chima_Image image);
 CHIMA_API uint32_t chima_image_width(chima_Image image);
 CHIMA_API uint32_t chima_image_height(chima_Image image);
 CHIMA_API chima_ImageDepth chima_image_depth(chima_Image image);
+CHIMA_API uint8_t chima_image_channels(chima_Image image);
 
 CHIMA_API chima_ImageAnim chima_load_anim_file(const char* path, chima_ImageDepth depth,
                                                uint32_t flags);
 CHIMA_API chima_ImageAnim chima_load_anim_filen(const char* path, size_t path_len,
                                                 chima_ImageDepth depth, uint32_t flags);
+CHIMA_API chima_ImageAnim chima_load_anim_memory(const void* data, size_t size,
+                                                 chima_ImageDepth depth, uint32_t flags);
+CHIMA_API chima_ImageAnim chima_load_anim_stream(const chima_StreamFunc* func, void* src,
+                                                 chima_ImageDepth depth, uint32_t flags);
 CHIMA_API void chima_destroy_anim(chima_ImageAnim anim);
 
 CHIMA_API chima_Status chima_anim_data(chima_ImageAnim anim, const chima_AnimEntry** entries_out,
@@ -205,6 +210,7 @@ CHIMA_API chima_Status chima_sheet_sprites(chima_Spritesheet sheet,
 CHIMA_API void* chima_sheet_data(chima_Spritesheet sheet);
 CHIMA_API uint32_t chima_sheet_width(chima_Spritesheet sheet);
 CHIMA_API uint32_t chima_sheet_height(chima_Spritesheet sheet);
+CHIMA_API uint8_t chima_sheet_channels(chima_Spritesheet sheet);
 
 #ifdef __cplusplus
 } // extern "C"

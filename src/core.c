@@ -59,6 +59,45 @@ void chima__arena_reset(chima_Arena* arena) {
   arena->current = arena->head;
 }
 
+size_t chima__arena_save_offset(chima_Arena* arena) {
+  if (!arena) {
+    return 0;
+  }
+  size_t total = 0;
+  chima_ArenaBlock* b = arena->head;
+  while (b) {
+    total += b->used;
+    if (b == arena->current) {
+      break;
+    }
+    b = b->next;
+  }
+  return total;
+}
+
+void chima__arena_reset_offset(chima_Arena* arena, size_t off) {
+  if (!arena) {
+    return;
+  }
+  size_t acc = 0;
+  chima_ArenaBlock* b = arena->head;
+  while (b) {
+    if (acc + b->used >= off) {
+      b->used = off - acc;
+      arena->current = b;
+      b = b->next;
+      while (b) {
+        b->used = 0;
+        b = b->next;
+      }
+      return;
+    }
+    acc += b->used;
+    b = b->next;
+  }
+  arena->current = arena->head;
+}
+
 void* chima__arena_alloc(chima_Arena* arena, size_t size) {
   if (!arena || size == 0) {
     return NULL;

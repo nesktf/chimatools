@@ -47,8 +47,7 @@ message(STATUS "chimatools: Setting up version ${CHIMA_VER_STR}")
 project(chimatools VERSION ${CHIMA_VER} LANGUAGES CXX C)
 
 file(GLOB_RECURSE CHIMA_SOURCE_FILES "${CHIMA_SOURCE_DIR}/*.c")
-set(CHIMA_INCLUDE_FILES "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.h"
-                        "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.hpp")
+set(CHIMA_INCLUDE_FILES "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.h")
 
 add_library(${PROJECT_NAME} ${CHIMA_BUILD_TYPE})
 target_sources(${PROJECT_NAME} PRIVATE ${CHIMA_SOURCE_FILES})
@@ -84,4 +83,9 @@ install(FILES ${CMAKE_CURRENT_LIST_DIR}/xdg/chima-asset.xml
 if (CHIMA_BUILD_EXAMPLES)
   message(STATUS "chimatools: Examples enabled")
   add_subdirectory("${CHIMA_DIR}/examples")
+endif()
+
+if (CHIMA_BUILD_TESTS)
+  message(STATUS "chimatools: Tests enabled")
+  add_subdirectory("${CHIMA_DIR}/test")
 endif()
