@@ -156,9 +156,11 @@ public:
   Expected(T&& obj) noexcept(std::is_nothrow_move_constructible_v<T>) :
       _obj(std::move(obj)), _status(CHIMA_OK) {}
 
-  Expected(unexpect_t, Status status) : _dummy(), _status(status) { assert(_status != CHIMA_OK); }
+  Expected(unexpect_t, Status status) : _dummy(), _status(status) {
+    CHIMA_ASSERT(_status != CHIMA_OK);
+  }
 
-  Expected(const Error& err) : _dummy(), _status(err.code()) { assert(_status != CHIMA_OK); }
+  Expected(const Error& err) : _dummy(), _status(err.code()) { CHIMA_ASSERT(_status != CHIMA_OK); }
 
   Expected(Expected&& other) noexcept(std::is_nothrow_move_constructible_v<T>) :
       _status(other.code()) {
@@ -245,7 +247,7 @@ public:
       _obj.~T();
     }
     _status = err.code();
-    assert(_status != CHIMA_OK);
+    CHIMA_ASSERT(_status != CHIMA_OK);
     return *this;
   }
 
@@ -262,32 +264,32 @@ public:
 
 public:
   T& operator*() & noexcept {
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
     return _obj;
   }
 
   const T& operator*() const& noexcept {
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
     return _obj;
   }
 
   T&& operator*() && noexcept {
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
     return std::move(_obj);
   }
 
   const T&& operator*() const&& noexcept {
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
     return std::move(_obj);
   }
 
   T* operator->() noexcept {
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
     return &_obj;
   }
 
   const T* operator->() const noexcept {
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
     return &_obj;
   }
 
@@ -297,7 +299,7 @@ public:
       throw Error(_status);
     }
 #else
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
 #endif
     return _obj;
   }
@@ -308,7 +310,7 @@ public:
       throw Error(_status);
     }
 #else
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
 #endif
     return _obj;
   }
@@ -319,7 +321,7 @@ public:
       throw Error(_status);
     }
 #else
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
 #endif
     return std::move(_obj);
   }
@@ -330,7 +332,7 @@ public:
       throw Error(_status);
     }
 #else
-    assert(has_value() && "Valueless Expected");
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
 #endif
     return std::move(_obj);
   }
@@ -741,7 +743,7 @@ public:
     return {in_place, anim};
   }
 
-  static Expected<ImageAnim> load(const void* data, size_t size, ImageDepth depth = CHIMA_DEPTH_8U,
+  static Expected<ImageAnim> load(const void* data, size_t size, ImageDepth depth,
                                   uint32_t flags = 0) noexcept {
     auto anim = chima_load_anim_memory(data, size, depth, flags);
     if (auto res = CHIMA_CHECK(anim); res != CHIMA_OK) {
@@ -775,7 +777,7 @@ public:
   explicit ImageAnim(std::string_view path, ImageDepth depth = CHIMA_DEPTH_8U,
                      uint32_t flags = 0) : ImageAnim(load(path, depth, flags).value()) {}
 
-  explicit ImageAnim(const void* data, size_t size, ImageDepth depth = CHIMA_DEPTH_8U,
+  explicit ImageAnim(const void* data, size_t size, ImageDepth depth,
                      uint32_t flags = 0) : ImageAnim(load(data, size, depth, flags).value()) {}
 
   explicit ImageAnim(const StreamFunc& func, void* src, ImageDepth depth = CHIMA_DEPTH_8U,
