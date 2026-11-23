@@ -47,7 +47,8 @@ message(STATUS "chimatools: Setting up version ${CHIMA_VER_STR}")
 project(chimatools VERSION ${CHIMA_VER} LANGUAGES CXX C)
 
 file(GLOB_RECURSE CHIMA_SOURCE_FILES "${CHIMA_SOURCE_DIR}/*.c")
-set(CHIMA_INCLUDE_FILES "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.h")
+set(CHIMA_INCLUDE_FILES "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.h"
+                        "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.hpp")
 
 add_library(${PROJECT_NAME} ${CHIMA_BUILD_TYPE})
 target_sources(${PROJECT_NAME} PRIVATE ${CHIMA_SOURCE_FILES})
