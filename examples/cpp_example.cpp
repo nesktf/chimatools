@@ -1,10 +1,26 @@
 #define CHIMA_INCLUDE_IOSTREAM
 #include <chimatools/chimatools.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 
 static void run_with_exceptions() {
+  chima::Spritesheet presheet("./examples/data/sheet.chima");
+  std::cout << "Loaded sheet.chima: " << presheet.width() << "x" << presheet.height()
+            << " (channels: " << (int)presheet.channels() << ")\n";
+  const auto pre_sprites = presheet.sprites();
+  std::cout << "Total sprites: " << pre_sprites.size() << ". Sample of sprites:\n";
+  for (size_t i = 0; i < std::min(size_t{5}, pre_sprites.size()); ++i) {
+    const auto& sp = pre_sprites[i];
+    std::cout << "  [" << i << "] " << std::string_view(sp.name, sp.name_len) << " at (" << sp.x
+              << ", " << sp.y << ") " << sp.width << "x" << sp.height
+              << " frametime=" << sp.frametime << "\n";
+  }
+  if (pre_sprites.size() > 5) {
+    std::cout << "  ... and " << (pre_sprites.size() - 5) << " more sprites\n";
+  }
+
   chima::Image mari("./examples/data/witchmacs_small.png", CHIMA_DEPTH_8U);
   std::cout << "Loaded mari: " << mari.width() << "x" << mari.height()
             << " channels: " << (int)mari.channels() << "\n";
@@ -97,6 +113,14 @@ static void run_with_monadic_expected() {
                       std::cerr << "Monadic pipeline failed: " << err.what() << "\n";
                       return size_t{0};
                     });
+  (void)sz;
+
+  auto sheet_file_res = chima::Spritesheet::load("./examples/data/sheet.chima");
+  if (sheet_file_res) {
+    std::cout << "Monadic load of sheet.chima successful: " << sheet_file_res->width() << "x"
+              << sheet_file_res->height() << " with " << sheet_file_res->sprites().size()
+              << " sprites\n";
+  }
 }
 
 int main() {
@@ -110,6 +134,5 @@ int main() {
     std::cerr << "Caught std::exception: " << e.what() << "\n";
     return 1;
   }
-  std::cout << "\nAll C++ tests passed!\n";
   return 0;
 }

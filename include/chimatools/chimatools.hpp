@@ -777,8 +777,8 @@ public:
   explicit ImageAnim(std::string_view path, ImageDepth depth = CHIMA_DEPTH_8U,
                      uint32_t flags = 0) : ImageAnim(load(path, depth, flags).value()) {}
 
-  explicit ImageAnim(const void* data, size_t size, ImageDepth depth,
-                     uint32_t flags = 0) : ImageAnim(load(data, size, depth, flags).value()) {}
+  explicit ImageAnim(const void* data, size_t size, ImageDepth depth, uint32_t flags = 0) :
+      ImageAnim(load(data, size, depth, flags).value()) {}
 
   explicit ImageAnim(const StreamFunc& func, void* src, ImageDepth depth = CHIMA_DEPTH_8U,
                      uint32_t flags = 0) : ImageAnim(load(func, src, depth, flags).value()) {}
@@ -1007,6 +1007,10 @@ public:
 private:
   chima_Spritesheet _sheet;
 };
+
+inline void set_alloc(const Alloc& alloc) {
+  chima_set_alloc(&alloc);
+}
 
 } // namespace chima
 
