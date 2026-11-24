@@ -51,21 +51,6 @@ static void print_usage(const char* prog_name) {
   printf("  -h, --help             Display this help message\n");
 }
 
-static char* trim_whitespace(char* str) {
-  while (*str && isspace((unsigned char)*str)) {
-    str++;
-  }
-  if (*str == '\0') {
-    return str;
-  }
-  char* end = str + strlen(str) - 1;
-  while (end > str && isspace((unsigned char)*end)) {
-    *end = '\0';
-    end--;
-  }
-  return str;
-}
-
 static char* extract_token(char** line_ptr) {
   char* p = *line_ptr;
   while (*p && isspace((unsigned char)*p)) {
@@ -146,7 +131,7 @@ static chima_Color4 parse_color(const char* str) {
   } else {
     c.r = (uint8_t)((val >> 24) & 0xFF);
     c.g = (uint8_t)((val >> 16) & 0xFF);
-    c.b = (uint8_t)((val >> 8) & 0xFF);
+    c.b = (uint8_t)(val >> 8) & 0xFF;
     c.a = (uint8_t)(val & 0xFF);
   }
   return c;
@@ -349,7 +334,7 @@ int main(int argc, char* argv[]) {
       return 0;
     }
     if (strcmp(arg, "-v") == 0 || strcmp(arg, "--version") == 0) {
-      printf("chima-cli version %s\n", CLI_VERSION);
+      printf("chima-write version %s\n", CLI_VERSION);
       return 0;
     }
     if ((strcmp(arg, "-b") == 0 || strcmp(arg, "--basedir") == 0) && i + 1 < argc) {
