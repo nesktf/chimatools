@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-set(CHIMA_VER_MAJ 1)
-set(CHIMA_VER_MIN 0)
+set(CHIMA_VER_MAJ 0)
+set(CHIMA_VER_MIN 2)
 set(CHIMA_VER_REV 0)
 
 set(CHIMA_VER "${CHIMA_VER_MAJ}.${CHIMA_VER_MIN}.${CHIMA_VER_REV}")
@@ -10,6 +10,7 @@ set(CHIMA_VER "${CHIMA_VER_MAJ}.${CHIMA_VER_MIN}.${CHIMA_VER_REV}")
 option(CHIMA_EMBED_GIT "Embed git info in version string" ON)
 option(CHIMA_SHARED_BUILD "Shared object build" OFF)
 option(CHIMA_BUILD_EXAMPLES "Build chimatools examples" OFF)
+option(CHIMA_BUILD_TESTS "Build chimatools tests" OFF)
 
 set(CHIMA_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(CHIMA_SOURCE_DIR "${CHIMA_DIR}/src")
@@ -46,6 +47,11 @@ message(STATUS "chimatools: Setting up version ${CHIMA_VER_STR}")
 project(chimatools VERSION ${CHIMA_VER} LANGUAGES CXX C)
 
 file(GLOB_RECURSE CHIMA_SOURCE_FILES "${CHIMA_SOURCE_DIR}/*.c")
+list(REMOVE_ITEM CHIMA_SOURCE_FILES
+  "${CHIMA_SOURCE_DIR}/cli.c"
+  "${CHIMA_SOURCE_DIR}/cli_write.c"
+  "${CHIMA_SOURCE_DIR}/cli_read.c"
+)
 set(CHIMA_INCLUDE_FILES "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.h"
                         "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.hpp")
 
@@ -62,9 +68,20 @@ target_include_directories(${PROJECT_NAME} PUBLIC
                            "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>"
                            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
+add_executable(chima-write "${CHIMA_SOURCE_DIR}/cli_write.c")
+target_link_libraries(chima-write PRIVATE ${PROJECT_NAME} -lm)
+target_include_directories(chima-write PRIVATE
+                           "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>")
+
+add_executable(chima-read "${CHIMA_SOURCE_DIR}/cli_read.c")
+target_link_libraries(chima-read PRIVATE ${PROJECT_NAME} -lm)
+target_include_directories(chima-read PRIVATE
+                           "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>"
+                           "$<BUILD_INTERFACE:${CHIMA_SOURCE_DIR}>")
+
 include(GNUInstallDirs)
 
-install(TARGETS ${PROJECT_NAME}
+install(TARGETS ${PROJECT_NAME} chima-write chima-read
         EXPORT ${PROJECT_NAME}-config
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -83,4 +100,9 @@ install(FILES ${CMAKE_CURRENT_LIST_DIR}/xdg/chima-asset.xml
 if (CHIMA_BUILD_EXAMPLES)
   message(STATUS "chimatools: Examples enabled")
   add_subdirectory("${CHIMA_DIR}/examples")
+endif()
+
+if (CHIMA_BUILD_TESTS)
+  message(STATUS "chimatools: Tests enabled")
+  add_subdirectory("${CHIMA_DIR}/test")
 endif()

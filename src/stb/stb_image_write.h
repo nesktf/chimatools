@@ -1,8 +1,6 @@
-/* stb_image_write - v1.16 - public domain - http://nothings.org/stb
+/* stb_image_write - v1.19 - public domain - http://nothings.org/stb
    writes out PNG/BMP/TGA/JPEG/HDR images to C stdio - Sean Barrett 2010-2015
                                      no warranty implied; use at your own risk
-
-   chimatools: Modified header with less global state
 
    Before #including,
 
@@ -46,7 +44,7 @@ USAGE:
 
    There are five functions, one for each image file format:
 
-     int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
+     int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, ptrdiff_t stride_in_bytes);
      int stbi_write_bmp(char const *filename, int w, int h, int comp, const void *data);
      int stbi_write_tga(char const *filename, int w, int h, int comp, const void *data);
      int stbi_write_jpg(char const *filename, int w, int h, int comp, const void *data, int quality);
@@ -54,17 +52,27 @@ USAGE:
 
      void stbi_flip_vertically_on_write(int flag); // flag is non-zero to flip data vertically
 
+   In addition there are four more functions which accept the "ptrdiff_t stride_in_bytes" argument, new functions for
+   backwards compatibility:
+
+     int stbi_write_bmp_strided(char const *filename, int w, int h, int comp, const void *data, ptrdiff_t stride_in_bytes);
+     int stbi_write_tga_strided(char const *filename, int w, int h, int comp, const void *data, ptrdiff_t stride_in_bytes);
+     int stbi_write_jpg_strided(char const *filename, int w, int h, int comp, const void *data, ptrdiff_t stride_in_bytes, int quality);
+     int stbi_write_hdr_strided(char const *filename, int w, int h, int comp, const float *data, ptrdiff_t stride_in_bytes);
+
    There are also five equivalent functions that use an arbitrary write function. You are
    expected to open/close your file-equivalent before and after calling these:
 
-     int stbi_write_png_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, int stride_in_bytes);
-     int stbi_write_bmp_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data);
-     int stbi_write_tga_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data);
-     int stbi_write_hdr_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const float *data);
-     int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int quality);
+     int stbi_write_png_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+     int stbi_write_bmp_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+     int stbi_write_tga_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+     int stbi_write_hdr_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const float *data, ptrdiff_t stride_in_bytes);
+     int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x, int y, int comp, int quality, const void *data, ptrdiff_t stride_in_bytes);
 
    where the callback is:
       void stbi_write_func(void *context, void *data, int size);
+
+   There are also four more "_strided" functions for these as well.
 
    You can configure it with these global variables:
       int stbi_write_tga_with_rle;             // defaults to true; set to 0 to disable RLE
@@ -86,6 +94,15 @@ USAGE:
    The *data pointer points to the first byte of the top-left-most pixel.
    For PNG, "stride_in_bytes" is the distance in bytes from the first byte of
    a row of pixels to the first byte of the next row of pixels.
+
+   The number of components does not generally map to the number of channels
+   written to the file. In most cases, low-channel data is expanded out to
+   RGB/RGBA data on write. If you need to write images that actually have
+   1 or 2 channels, this library is not sufficient for your needs.
+
+   No color space conversions or transforms beyond trivial channel replication
+   are applied. That is, for all the lossless formats, the byte values you
+   pass to stbi_write_* are exactly what ends up in the file.
 
    PNG creates output files with the same number of components as the input.
    The BMP format expands Y to RGB in the file format and does not
@@ -143,6 +160,8 @@ CREDITS:
       github:ignotion
       Adam Schackart
       Andrew Kensler
+      Sanjay Nambiar
+      github:Nevermore1994
 
 LICENSE
 
@@ -154,6 +173,7 @@ LICENSE
 #define INCLUDE_STB_IMAGE_WRITE_H
 
 #include <stdlib.h>
+#include <stddef.h>
 
 // if STB_IMAGE_WRITE_STATIC causes problems, try defining STBIWDEF to 'inline' or 'static inline'
 #ifndef STBIWDEF
@@ -168,25 +188,23 @@ LICENSE
 #endif
 #endif
 
-typedef struct stbiw_user_alloc {
-  void* user;
-  void* (*malloc)(void* user, size_t size);
-  void* (*realloc)(void* user, void* ptr, size_t oldsz, size_t newsz);
-  void (*free)(void* user, void* ptr);
-} stbiw_user_alloc;
+#ifndef STB_IMAGE_WRITE_STATIC  // C++ forbids static forward declarations
+STBIWDEF int stbi_write_tga_with_rle;
+STBIWDEF int stbi_write_png_compression_level;
+STBIWDEF int stbi_write_force_png_filter;
+#endif
 
 #ifndef STBI_WRITE_NO_STDIO
-#include <stdio.h>
+STBIWDEF int stbi_write_png(char const *filename, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_bmp(char const *filename, int w, int h, int comp, const void  *data);
+STBIWDEF int stbi_write_tga(char const *filename, int w, int h, int comp, const void  *data);
+STBIWDEF int stbi_write_hdr(char const *filename, int w, int h, int comp, const float *data);
+STBIWDEF int stbi_write_jpg(char const *filename, int x, int y, int comp, const void  *data, int quality);
 
-STBIWDEF int stbi_write_png(stbiw_user_alloc const* al, char const *filename, int w, int h, int comp, const void  *data, int stride_in_bytes, int flip_y, int compression_level, int force_filter);
-STBIWDEF int stbi_write_bmp(char const *filename, int w, int h, int comp, const void  *data, int flip_y);
-STBIWDEF int stbi_write_tga(char const *filename, int w, int h, int comp, const void  *data, int flip_y, int with_rle);
-STBIWDEF int stbi_write_hdr(stbiw_user_alloc const* al, char const *filename, int w, int h, int comp, const float *data, int flip_y);
-STBIWDEF int stbi_write_jpg(char const *filename, int x, int y, int comp, const void  *data, int quality, int flip_y);
-
-STBIWDEF int stbi_write_png_file(stbiw_user_alloc const* al, FILE* f, int w, int h, int comp, const void  *data, int stride_in_bytes, int flip_y, int compression_level, int force_filter);
-STBIWDEF int stbi_write_bmp_file(FILE* f, int w, int h, int comp, const void  *data, int flip_y);
-STBIWDEF int stbi_write_tga_file(FILE* f, int w, int h, int comp, const void  *data, int flip_y, int with_rle);
+STBIWDEF int stbi_write_bmp_strided(char const *filename, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_tga_strided(char const *filename, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_hdr_strided(char const *filename, int w, int h, int comp, const float *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_jpg_strided(char const *filename, int x, int y, int comp, const void  *data, ptrdiff_t stride_in_bytes, int quality);
 
 #ifdef STBIW_WINDOWS_UTF8
 STBIWDEF int stbiw_convert_wchar_to_utf8(char *buffer, size_t bufferlen, const wchar_t* input);
@@ -195,15 +213,21 @@ STBIWDEF int stbiw_convert_wchar_to_utf8(char *buffer, size_t bufferlen, const w
 
 typedef void stbi_write_func(void *context, void *data, int size);
 
-STBIWDEF int stbi_write_png_to_func(stbiw_user_alloc const* al, stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, int stride_in_bytes, int flip_y, int compression_level, int force_filter);
-STBIWDEF int stbi_write_bmp_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, int flip_y);
-STBIWDEF int stbi_write_tga_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, int flip_y, int with_rle);
-STBIWDEF int stbi_write_hdr_to_func(stbiw_user_alloc const* al, stbi_write_func *func, void *context, int w, int h, int comp, const float *data, int flip_y);
-STBIWDEF int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void  *data, int quality, int flip_y);
+STBIWDEF int stbi_write_png_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_bmp_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data);
+STBIWDEF int stbi_write_tga_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data);
+STBIWDEF int stbi_write_hdr_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const float *data);
+STBIWDEF int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void  *data, int quality);
+
+STBIWDEF int stbi_write_bmp_strided_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_tga_strided_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_hdr_strided_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const float *data, ptrdiff_t stride_in_bytes);
+STBIWDEF int stbi_write_jpg_strided_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void  *data, ptrdiff_t stride_in_bytes, int quality);
+
+STBIWDEF void stbi_flip_vertically_on_write(int flip_boolean);
 
 #endif//INCLUDE_STB_IMAGE_WRITE_H
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
 #ifdef STB_IMAGE_WRITE_IMPLEMENTATION
 
 #ifdef _WIN32
@@ -215,50 +239,40 @@ STBIWDEF int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x,
    #endif
 #endif
 
+#ifndef STBI_WRITE_NO_STDIO
+#include <stdio.h>
+#endif // STBI_WRITE_NO_STDIO
+
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
+#include <float.h>
 #include <math.h>
 
-#define STBIW_MALLOC(al, sz) \
-  al->malloc(al->user, sz)
-#define STBIW_REALLOC_SIZED(al, ptr, oldsz, newsz) \
-  al->realloc(al->user, ptr, oldsz, newsz)
-#define STBIW_FREE(al, ptr) \
-  al->free(al->user, ptr)
+#if defined(STBIW_MALLOC) && defined(STBIW_FREE) && (defined(STBIW_REALLOC) || defined(STBIW_REALLOC_SIZED))
+// ok
+#elif !defined(STBIW_MALLOC) && !defined(STBIW_FREE) && !defined(STBIW_REALLOC) && !defined(STBIW_REALLOC_SIZED)
+// ok
+#else
+#error "Must define all or none of STBIW_MALLOC, STBIW_FREE, and STBIW_REALLOC (or STBIW_REALLOC_SIZED)."
+#endif
+
+#ifndef STBIW_MALLOC
+#define STBIW_MALLOC(sz)        malloc(sz)
+#define STBIW_REALLOC(p,newsz)  realloc(p,newsz)
+#define STBIW_FREE(p)           free(p)
+#endif
+
+#ifndef STBIW_REALLOC_SIZED
+#define STBIW_REALLOC_SIZED(p,oldsz,newsz) STBIW_REALLOC(p,newsz)
+#endif
+
 
 #ifndef STBIW_MEMMOVE
 #define STBIW_MEMMOVE(a,b,sz) memmove(a,b,sz)
 #endif
 
-#ifdef _MSC_VER
-#define STBIW_NOTUSED(v)  (void)(v)
-#else
-#define STBIW_NOTUSED(v)  (void)sizeof(v)
-#endif
-
-static void* stbiw__default_malloc(void* u, size_t size) {
-  STBIW_NOTUSED(u);
-  return malloc(size);
-}
-
-static void* stbiw__default_realloc(void* u, void* p, size_t oldsz, size_t newsz) {
-  STBIW_NOTUSED(u);
-  STBIW_NOTUSED(oldsz);
-  return realloc(p, newsz);
-}
-
-static void stbiw__default_free(void* u, void* p) {
-  STBIW_NOTUSED(u);
-  free(p);
-}
-
-static const stbiw_user_alloc stbiw__default_alloc = (stbiw_user_alloc){
-  .user = NULL,
-  .malloc = &stbiw__default_malloc,
-  .realloc = &stbiw__default_realloc,
-  .free = &stbiw__default_free,
-};
 
 #ifndef STBIW_ASSERT
 #include <assert.h>
@@ -267,27 +281,49 @@ static const stbiw_user_alloc stbiw__default_alloc = (stbiw_user_alloc){
 
 #define STBIW_UCHAR(x) (unsigned char) ((x) & 0xff)
 
+#ifdef STB_IMAGE_WRITE_STATIC
+static int stbi_write_png_compression_level = 8;
+static int stbi_write_tga_with_rle = 1;
+static int stbi_write_force_png_filter = -1;
+#else
+int stbi_write_png_compression_level = 8;
+int stbi_write_tga_with_rle = 1;
+int stbi_write_force_png_filter = -1;
+#endif
+
+static int stbi__flip_vertically_on_write = 0;
+
+STBIWDEF void stbi_flip_vertically_on_write(int flag)
+{
+   stbi__flip_vertically_on_write = flag;
+}
 
 typedef struct
 {
    stbi_write_func *func;
    void *context;
+   void *file_maybe;
    unsigned char buffer[64];
    int buf_used;
+   int ok;
 } stbi__write_context;
 
 // initialize a callback-based context
 static void stbi__start_write_callbacks(stbi__write_context *s, stbi_write_func *c, void *context)
 {
-   s->func    = c;
-   s->context = context;
+   s->func       = c;
+   s->context    = context;
+   s->file_maybe = NULL;
+   s->ok         = 1;
 }
 
 #ifndef STBI_WRITE_NO_STDIO
 
 static void stbi__stdio_write(void *context, void *data, int size)
 {
-   fwrite(data,1,size,(FILE*) context);
+   stbi__write_context *s = (stbi__write_context*)context;
+   if (fwrite(data,1,size,(FILE*) s->file_maybe) != (size_t) size)
+       s->ok = 0;
 }
 
 #if defined(_WIN32) && defined(STBIW_WINDOWS_UTF8)
@@ -336,21 +372,60 @@ static FILE *stbiw__fopen(char const *filename, char const *mode)
 static int stbi__start_write_file(stbi__write_context *s, const char *filename)
 {
    FILE *f = stbiw__fopen(filename, "wb");
-   stbi__start_write_callbacks(s, stbi__stdio_write, (void *) f);
+   stbi__start_write_callbacks(s, stbi__stdio_write, s);
+   s->file_maybe = (void *) f;
    return f != NULL;
 }
-static int stbi__append_write_file(stbi__write_context *s, FILE* f)
-{
-  stbi__start_write_callbacks(s, stbi__stdio_write, (void*)f);
-  return f != NULL;
-}
 
-static void stbi__end_write_file(stbi__write_context *s)
+static int stbi__end_write_file(stbi__write_context *s, int result)
 {
-   fclose((FILE *)s->context);
+   if (fclose((FILE *)s->file_maybe) != 0)
+       s->ok = 0;
+   return s->ok ? result : 0;
 }
 
 #endif // !STBI_WRITE_NO_STDIO
+
+// return 1 if the sum is valid, 0 on overflow.
+// negative terms are considered invalid.
+static int stbiw__addsizes_valid(int a, int b)
+{
+   if (b < 0) return 0;
+   // now 0 <= b <= INT_MAX, hence also
+   // 0 <= INT_MAX - b <= INTMAX.
+   // And "a + b <= INT_MAX" (which might overflow) is the
+   // same as a <= INT_MAX - b (no overflow)
+   return a <= INT_MAX - b;
+}
+
+// returns 1 if the product is valid, 0 on overflow.
+// negative factors are considered invalid.
+static int stbiw__mul2sizes_valid(int a, int b)
+{
+   if (a < 0 || b < 0) return 0;
+   if (b == 0) return 1; // mul-by-0 is always safe
+   // portable way to check for no overflows in a*b
+   return a <= INT_MAX/b;
+}
+
+// returns 1 if "a*b + add" has no negative terms/factors and doesn't overflow
+static int stbiw__mad2sizes_valid(int a, int b, int add)
+{
+   return stbiw__mul2sizes_valid(a, b) && stbiw__addsizes_valid(a*b, add);
+}
+
+// does some boilerplate validation on image dimensions that is the same for all formats.
+// it's intended to make sure dimensions are sane and avoid overflow issues.
+static int stbiw__validate_dimensions(int x, int y, int comp)
+{
+   if (comp < 1 || comp > 4) return 0;
+   // limit x to [1,INT_MAX/4] to exclude negative or 0 dimensions.
+   // INT_MAX/4 because it guarantees that x*comp <= INT_MAX, and that's our usual offset calc.
+   if (x <= 0 || x > INT_MAX / 4) return 0;
+   // same bounds on y for symmetry
+   if (y <= 0 || y > INT_MAX / 4) return 0;
+   return 1;
+}
 
 typedef unsigned int stbiw_uint32;
 typedef int stb_image_write_test[sizeof(stbiw_uint32)==4 ? 1 : -1];
@@ -457,15 +532,15 @@ static void stbiw__write_pixel(stbi__write_context *s, int rgb_dir, int comp, in
       stbiw__write1(s, d[comp - 1]);
 }
 
-static void stbiw__write_pixels(stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, void *data, int write_alpha, int scanline_pad, int expand_mono, int flip_y)
+static void stbiw__write_pixels(stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, void *data, ptrdiff_t stride_in_bytes, int write_alpha, int scanline_pad, int expand_mono)
 {
    stbiw_uint32 zero = 0;
    int i,j, j_end;
 
-   if (y <= 0)
+   if (!stbiw__validate_dimensions(x,y,comp))
       return;
 
-   if (flip_y)
+   if (stbi__flip_vertically_on_write)
       vdir *= -1;
 
    if (vdir < 0) {
@@ -474,9 +549,12 @@ static void stbiw__write_pixels(stbi__write_context *s, int rgb_dir, int vdir, i
       j_end =  y; j = 0;
    }
 
+   if (stride_in_bytes == 0)
+      stride_in_bytes = x*comp;
+
    for (; j != j_end; j += vdir) {
       for (i=0; i < x; ++i) {
-         unsigned char *d = (unsigned char *) data + (j*x+i)*comp;
+         unsigned char *d = (unsigned char *) data + j*stride_in_bytes + i*comp;
          stbiw__write_pixel(s, rgb_dir, comp, write_alpha, expand_mono, d);
       }
       stbiw__write_flush(s);
@@ -484,7 +562,7 @@ static void stbiw__write_pixels(stbi__write_context *s, int rgb_dir, int vdir, i
    }
 }
 
-static int stbiw__outfile(stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, int expand_mono, void *data, int alpha, int pad, int flip_y, const char *fmt, ...)
+static int stbiw__outfile(stbi__write_context *s, int rgb_dir, int vdir, int x, int y, int comp, int expand_mono, void *data, ptrdiff_t stride_in_bytes, int alpha, int pad, const char *fmt, ...)
 {
    if (y < 0 || x < 0) {
       return 0;
@@ -493,17 +571,17 @@ static int stbiw__outfile(stbi__write_context *s, int rgb_dir, int vdir, int x, 
       va_start(v, fmt);
       stbiw__writefv(s, fmt, v);
       va_end(v);
-      stbiw__write_pixels(s,rgb_dir,vdir,x,y,comp,data,alpha,pad, expand_mono, flip_y);
+      stbiw__write_pixels(s,rgb_dir,vdir,x,y,comp,data,stride_in_bytes,alpha,pad, expand_mono);
       return 1;
    }
 }
 
-static int stbi_write_bmp_core(stbi__write_context *s, int x, int y, int comp, const void *data, int flip_y)
+static int stbi_write_bmp_core(stbi__write_context *s, int x, int y, int comp, const void *data, ptrdiff_t stride_in_bytes)
 {
    if (comp != 4) {
       // write RGB bitmap
       int pad = (-x*3) & 3;
-      return stbiw__outfile(s,-1,-1,x,y,comp,1,(void *) data,0,pad, flip_y,
+      return stbiw__outfile(s,-1,-1,x,y,comp,1,(void *) data,stride_in_bytes,0,pad,
               "11 4 22 4" "4 44 22 444444",
               'B', 'M', 14+40+(x*3+pad)*y, 0,0, 14+40,  // file header
                40, x,y, 1,24, 0,0,0,0,0,0);             // bitmap header
@@ -511,53 +589,55 @@ static int stbi_write_bmp_core(stbi__write_context *s, int x, int y, int comp, c
       // RGBA bitmaps need a v4 header
       // use BI_BITFIELDS mode with 32bpp and alpha mask
       // (straight BI_RGB with alpha mask doesn't work in most readers)
-      return stbiw__outfile(s,-1,-1,x,y,comp,1,(void *)data,1,0, flip_y,
+      return stbiw__outfile(s,-1,-1,x,y,comp,1,(void *)data,stride_in_bytes,1,0,
          "11 4 22 4" "4 44 22 444444 4444 4 444 444 444 444",
          'B', 'M', 14+108+x*y*4, 0, 0, 14+108, // file header
-         108, x,y, 1,32, 3,0,0,0,0,0, 0xff0000,0xff00,0xff,0xff000000u, 0, 0,0,0, 0,0,0, 0,0,0, 0,0,0); // bitmap V4 header
+         108, x,y, 1,32, 3,0,0,0,0,0, 0xff0000,0xff00,0xff,0xff000000u, 0x73524742, 0,0,0, 0,0,0, 0,0,0, 0,0,0); // bitmap V4 header
    }
 }
 
-STBIWDEF int stbi_write_bmp_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int flip_y)
+STBIWDEF int stbi_write_bmp_strided_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    stbi__start_write_callbacks(&s, func, context);
-   return stbi_write_bmp_core(&s, x, y, comp, data, flip_y);
+   return stbi_write_bmp_core(&s, w, h, comp, data, stride_in_bytes);
+}
+
+STBIWDEF int stbi_write_bmp_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data)
+{
+   return stbi_write_bmp_strided_to_func(func, context, x, y, comp, data, 0);
 }
 
 #ifndef STBI_WRITE_NO_STDIO
-STBIWDEF int stbi_write_bmp(char const *filename, int x, int y, int comp, const void *data, int flip_y)
+STBIWDEF int stbi_write_bmp_strided(char const *filename, int x, int y, int comp, const void *data, ptrdiff_t stride_in_bytes)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    if (stbi__start_write_file(&s,filename)) {
-      int r = stbi_write_bmp_core(&s, x, y, comp, data, flip_y);
-      stbi__end_write_file(&s);
-      return r;
+      int r = stbi_write_bmp_core(&s, x, y, comp, data, stride_in_bytes);
+      return stbi__end_write_file(&s, r);
    } else
       return 0;
 }
-STBIWDEF int stbi_write_bmp_file(FILE* f, int x, int y, int comp, const void  *data, int flip_y)
+
+STBIWDEF int stbi_write_bmp(char const *filename, int w, int h, int comp, const void *data)
 {
-   stbi__write_context s = { 0 };
-   if (stbi__append_write_file(&s,f)) {
-      int r = stbi_write_bmp_core(&s, x, y, comp, data, flip_y);
-      return r;
-   } else
-      return 0;
+   return stbi_write_bmp_strided(filename, w, h, comp, data, 0);
 }
 #endif //!STBI_WRITE_NO_STDIO
 
-static int stbi_write_tga_core(stbi__write_context *s, int x, int y, int comp, void *data, int with_rle, int flip_y)
+static int stbi_write_tga_core(stbi__write_context *s, int x, int y, int comp, void *data, ptrdiff_t stride_in_bytes)
 {
    int has_alpha = (comp == 2 || comp == 4);
    int colorbytes = has_alpha ? comp-1 : comp;
    int format = colorbytes < 2 ? 3 : 2; // 3 color channels (RGB/RGBA) = 2, 1 color channel (Y/YA) = 3
 
-   if (y < 0 || x < 0)
+   if (!stbiw__validate_dimensions(x, y, comp))
       return 0;
 
-   if (!with_rle) {
-      return stbiw__outfile(s, -1, -1, x, y, comp, 0, (void *) data, has_alpha, 0, flip_y,
+   if (!stbi_write_tga_with_rle) {
+      return stbiw__outfile(s, -1, -1, x, y, comp, 0, (void *) data, stride_in_bytes, has_alpha, 0,
          "111 221 2222 11", 0, 0, format, 0, 0, 0, 0, 0, x, y, (colorbytes + has_alpha) * 8, has_alpha * 8);
    } else {
       int i,j,k;
@@ -565,7 +645,7 @@ static int stbi_write_tga_core(stbi__write_context *s, int x, int y, int comp, v
 
       stbiw__writef(s, "111 221 2222 11", 0,0,format+8, 0,0,0, 0,0,x,y, (colorbytes + has_alpha) * 8, has_alpha * 8);
 
-      if (flip_y) {
+      if (stbi__flip_vertically_on_write) {
          j = 0;
          jend = y;
          jdir = 1;
@@ -574,8 +654,11 @@ static int stbi_write_tga_core(stbi__write_context *s, int x, int y, int comp, v
          jend = -1;
          jdir = -1;
       }
+      if (stride_in_bytes == 0)
+         stride_in_bytes = x * comp;
+
       for (; j != jend; j += jdir) {
-         unsigned char *row = (unsigned char *) data + j * x * comp;
+         unsigned char *row = (unsigned char *) data + j * stride_in_bytes;
          int len;
 
          for (i = 0; i < x; i += len) {
@@ -626,31 +709,34 @@ static int stbi_write_tga_core(stbi__write_context *s, int x, int y, int comp, v
    return 1;
 }
 
-STBIWDEF int stbi_write_tga_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int flip_y, int with_rle)
+STBIWDEF int stbi_write_tga_strided_to_func(stbi_write_func *func, void *context, int w, int h, int comp, const void  *data, ptrdiff_t stride_in_bytes)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    stbi__start_write_callbacks(&s, func, context);
-   return stbi_write_tga_core(&s, x, y, comp, (void *) data, with_rle, flip_y);
+   return stbi_write_tga_core(&s, w, h, comp, (void *) data, stride_in_bytes);
+}
+
+STBIWDEF int stbi_write_tga_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data)
+{
+   return stbi_write_tga_strided_to_func(func, context, x, y, comp, data, 0);
 }
 
 #ifndef STBI_WRITE_NO_STDIO
-STBIWDEF int stbi_write_tga(char const *filename, int x, int y, int comp, const void *data, int flip_y, int with_rle)
+STBIWDEF int stbi_write_tga_strided(char const *filename, int x, int y, int comp, const void  *data, ptrdiff_t stride_in_bytes)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    if (stbi__start_write_file(&s,filename)) {
-      int r = stbi_write_tga_core(&s, x, y, comp, (void *) data, with_rle, flip_y);
-      stbi__end_write_file(&s);
-      return r;
+      int r = stbi_write_tga_core(&s, x, y, comp, (void *) data, stride_in_bytes);
+      return stbi__end_write_file(&s, r);
    } else
       return 0;
 }
-STBIWDEF int stbi_write_tga_file(FILE* f, int x, int y, int comp, const void  *data, int flip_y, int with_rle) {
-   stbi__write_context s = { 0 };
-   if (stbi__append_write_file(&s,f)) {
-      int r = stbi_write_tga_core(&s, x, y, comp, (void *) data, flip_y, with_rle);
-      return r;
-   } else
-      return 0;
+
+STBIWDEF int stbi_write_tga(char const *filename, int x, int y, int comp, const void *data)
+{
+   return stbi_write_tga_strided(filename, x, y, comp, data, 0);
 }
 #endif
 
@@ -658,23 +744,60 @@ STBIWDEF int stbi_write_tga_file(FILE* f, int x, int y, int comp, const void  *d
 // Radiance RGBE HDR writer
 // by Baldur Karlsson
 
-#define stbiw__max(a, b)  ((a) > (b) ? (a) : (b))
-
-#ifndef STBI_WRITE_NO_STDIO
-
-static void stbiw__linear_to_rgbe(unsigned char *rgbe, float *linear)
+static void stbiw__linear_to_rgbe(unsigned char *rgbe, float *pixel, int ncomp)
 {
    int exponent;
-   float maxcomp = stbiw__max(linear[0], stbiw__max(linear[1], linear[2]));
+   float r, g, b, maxcomp;
 
-   if (maxcomp < 1e-32f) {
+   if (ncomp >= 3) {
+      r = pixel[0];
+      g = pixel[1];
+      b = pixel[2];
+      maxcomp = r > g ? r : g;
+      maxcomp = maxcomp > b ? maxcomp : b;
+   } else {
+      r = g = b = maxcomp = pixel[0];
+   }
+
+   // if one of the values is infinite, clamp it to FLT_MAX.
+   if (maxcomp >= FLT_MAX) {
+      r = (r < FLT_MAX) ? r : FLT_MAX;
+      g = (g < FLT_MAX) ? g : FLT_MAX;
+      b = (b < FLT_MAX) ? b : FLT_MAX;
+      maxcomp = FLT_MAX;
+   }
+
+   // if maxcomp <= 1e-32f, snap to 0. this is in both the original RADIANCE and
+   // Bruce Walter's widely-used implementation, so we consider this part of the spec.
+   if (maxcomp <= 1e-32f) {
       rgbe[0] = rgbe[1] = rgbe[2] = rgbe[3] = 0;
    } else {
-      float normalize = (float) frexp(maxcomp, &exponent) * 256.0f/maxcomp;
-
-      rgbe[0] = (unsigned char)(linear[0] * normalize);
-      rgbe[1] = (unsigned char)(linear[1] * normalize);
-      rgbe[2] = (unsigned char)(linear[2] * normalize);
+      // this is always an exact power of 2 and has no overflows or underflows, but the
+      // reason why is a bit subtle. first, the no overflows/underflows part:
+      //
+      // in here, 2^(-107) < 1e-32 < maxcomp <= FLT_MAX < 2^128
+      //
+      //   0.5 <= frexp(maxcomp, &exponent) < 1             [frexp scale]
+      // => 128 <= frexp(maxcomp, &exponent) * 256 < 256    [mul by 256]
+      // => 128 / maxcomp <= normalize < 256 / maxcomp      [div by maxcomp]
+      //
+      // normalize >= 128 / maxcomp > 128 / 2^128 = 2^(7 - 128) = 2^(-121) -> no underflow
+      // normalize  < 256 / maxcomp < 256 / 2^(-107) = 2^(8 + 107) = 2^115 -> no overflow
+      //
+      // exact power of 2: the return value of frexp has the same significand as maxcomp,
+      // by definition; the only difference is the exponent.
+      // multiplying by 256 changes the exponent, but not the significand, thus exact
+      //   (barring overflow/underflow, which we just proved doesn't occur)
+      //
+      // therefore, the division divides two values with the same significand, making
+      // the quotient exact with a significand of 1 (in any rounding mode)
+      //
+      // -> normalize is an exact power of 2
+      //    (this was also verified exhaustively for all maxcomp in [1e-32f, FLT_MAX])
+      float normalize = (float) (frexp(maxcomp, &exponent) * 256.0f) / maxcomp;
+      rgbe[0] = (unsigned char)((r > 0) ? r * normalize : 0);
+      rgbe[1] = (unsigned char)((g > 0) ? g * normalize : 0);
+      rgbe[2] = (unsigned char)((b > 0) ? b * normalize : 0);
       rgbe[3] = (unsigned char)(exponent + 128);
    }
 }
@@ -699,7 +822,6 @@ static void stbiw__write_hdr_scanline(stbi__write_context *s, int width, int nco
 {
    unsigned char scanlineheader[4] = { 2, 2, 0, 0 };
    unsigned char rgbe[4];
-   float linear[3];
    int x;
 
    scanlineheader[2] = (width&0xff00)>>8;
@@ -708,34 +830,14 @@ static void stbiw__write_hdr_scanline(stbi__write_context *s, int width, int nco
    /* skip RLE for images too small or large */
    if (width < 8 || width >= 32768) {
       for (x=0; x < width; x++) {
-         switch (ncomp) {
-            case 4: /* fallthrough */
-            case 3: linear[2] = scanline[x*ncomp + 2];
-                    linear[1] = scanline[x*ncomp + 1];
-                    linear[0] = scanline[x*ncomp + 0];
-                    break;
-            default:
-                    linear[0] = linear[1] = linear[2] = scanline[x*ncomp + 0];
-                    break;
-         }
-         stbiw__linear_to_rgbe(rgbe, linear);
+         stbiw__linear_to_rgbe(rgbe, &scanline[x*ncomp], ncomp);
          s->func(s->context, rgbe, 4);
       }
    } else {
       int c,r;
       /* encode into scratch buffer */
       for (x=0; x < width; x++) {
-         switch(ncomp) {
-            case 4: /* fallthrough */
-            case 3: linear[2] = scanline[x*ncomp + 2];
-                    linear[1] = scanline[x*ncomp + 1];
-                    linear[0] = scanline[x*ncomp + 0];
-                    break;
-            default:
-                    linear[0] = linear[1] = linear[2] = scanline[x*ncomp + 0];
-                    break;
-         }
-         stbiw__linear_to_rgbe(rgbe, linear);
+         stbiw__linear_to_rgbe(rgbe, &scanline[x*ncomp], ncomp);
          scratch[x + width*0] = rgbe[0];
          scratch[x + width*1] = rgbe[1];
          scratch[x + width*2] = rgbe[2];
@@ -784,50 +886,92 @@ static void stbiw__write_hdr_scanline(stbi__write_context *s, int width, int nco
    }
 }
 
-static int stbi_write_hdr_core(stbiw_user_alloc const* al, stbi__write_context *s, int x, int y, int comp, float *data, int flip_y)
+static int stbiw__u32_to_string(unsigned int value, char* dest)
 {
-   if (y <= 0 || x <= 0 || data == NULL)
+   char buff[12] = {0,0,0,0, 0,0,0,0, 0,0,0,0};
+   char* s = &buff[11];
+   int len = 0;
+
+   do {
+      *--s = '0' + (value % 10);
+      value /= 10;
+   } while (value != 0);
+
+   len = (int) (11 - (s - buff));
+   memcpy(dest, s, len);
+   return len;
+}
+
+static int stbi_write_hdr_core(stbi__write_context *s, int x, int y, int comp, float *data, ptrdiff_t stride_in_bytes)
+{
+   const char header_str_part1[] = "EXPOSURE=          1.0000000000000\n\n-Y ";
+   const char header_str_part2[] = " +X ";
+   const int header_str_part1_len = (int) (sizeof(header_str_part1) - 1); // sizeof includes terminating 0
+   const int header_str_part2_len = (int) (sizeof(header_str_part2) - 1);
+
+   if (!stbiw__validate_dimensions(x, y, comp) || data == NULL)
       return 0;
    else {
       // Each component is stored separately. Allocate scratch space for full output scanline.
-      unsigned char *scratch = (unsigned char *) STBIW_MALLOC(al, x*4);
-      int i, len;
+      unsigned char *scratch = (unsigned char *) STBIW_MALLOC(x*4);
+      int i;
       char buffer[128];
+      char* dst = buffer;
       char header[] = "#?RADIANCE\n# Written by stb_image_write.h\nFORMAT=32-bit_rle_rgbe\n";
+
+      if (scratch == NULL)
+         return 0;
+
       s->func(s->context, header, sizeof(header)-1);
 
-#ifdef __STDC_LIB_EXT1__
-      len = sprintf_s(buffer, sizeof(buffer), "EXPOSURE=          1.0000000000000\n\n-Y %d +X %d\n", y, x);
-#else
-      len = sprintf(buffer, "EXPOSURE=          1.0000000000000\n\n-Y %d +X %d\n", y, x);
-#endif
-      s->func(s->context, buffer, len);
+      memcpy(dst, header_str_part1, header_str_part1_len);
+      dst += header_str_part1_len;
+      dst += stbiw__u32_to_string(y, dst);
+      memcpy(dst, header_str_part2, header_str_part2_len);
+      dst += header_str_part2_len;
+      dst += stbiw__u32_to_string(x, dst);
+      *dst++ = '\n';
+
+      s->func(s->context, buffer, (int) (dst - buffer));
+      if (stride_in_bytes == 0)
+         stride_in_bytes = comp*x;
 
       for(i=0; i < y; i++)
-         stbiw__write_hdr_scanline(s, x, comp, scratch, data + comp*x*(flip_y ? y-1-i : i));
-      STBIW_FREE(al, scratch);
+         stbiw__write_hdr_scanline(s, x, comp, scratch, data + stride_in_bytes*(stbi__flip_vertically_on_write ? y-1-i : i));
+      STBIW_FREE(scratch);
       return 1;
    }
 }
 
-STBIWDEF int stbi_write_hdr_to_func(stbiw_user_alloc const* al, stbi_write_func *func, void *context, int x, int y, int comp, const float *data, int flip_y)
+STBIWDEF int stbi_write_hdr_strided_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const float *data, ptrdiff_t stride_in_bytes)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    stbi__start_write_callbacks(&s, func, context);
-   al = al ? al : &stbiw__default_alloc;
-   return stbi_write_hdr_core(al, &s, x, y, comp, (float *) data, flip_y);
+   return stbi_write_hdr_core(&s, x, y, comp, (float *) data, stride_in_bytes);
 }
 
-STBIWDEF int stbi_write_hdr(stbiw_user_alloc const* al, char const *filename, int x, int y, int comp, const float *data, int flip_y)
+STBIWDEF int stbi_write_hdr_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const float *data)
 {
-   stbi__write_context s = { 0 };
-   al = al ? al : &stbiw__default_alloc;
+   return stbi_write_hdr_strided_to_func(func, context, x,y, comp, data, 0);
+}
+
+
+#ifndef STBI_WRITE_NO_STDIO
+STBIWDEF int stbi_write_hdr_strided(char const *filename, int x, int y, int comp, const float *data, ptrdiff_t stride_in_bytes)
+{
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    if (stbi__start_write_file(&s,filename)) {
-      int r = stbi_write_hdr_core(al, &s, x, y, comp, (float *) data, flip_y);
-      stbi__end_write_file(&s);
-      return r;
+      int r = stbi_write_hdr_core(&s, x, y, comp, (float *) data, stride_in_bytes);
+      return stbi__end_write_file(&s, r);
    } else
       return 0;
+}
+
+STBIWDEF int stbi_write_hdr(char const *filename, int x, int y, int comp, const float *data)
+{
+   return stbi_write_hdr_strided(filename, x, y, comp, data, 0);
 }
 #endif // STBI_WRITE_NO_STDIO
 
@@ -845,26 +989,33 @@ STBIWDEF int stbi_write_hdr(stbiw_user_alloc const* al, char const *filename, in
 
 #define stbiw__sbneedgrow(a,n)  ((a)==0 || stbiw__sbn(a)+n >= stbiw__sbm(a))
 #define stbiw__sbmaybegrow(a,n) (stbiw__sbneedgrow(a,(n)) ? stbiw__sbgrow(a,n) : 0)
-#define stbiw__sbgrow(a,n)  stbiw__sbgrowf(al, (void **) &(a), (n), sizeof(*(a)))
+#define stbiw__sbgrow(a,n)      stbiw__sbgrowf((void **) &(a), (n), sizeof(*(a)))
 
 #define stbiw__sbpush(a, v)      (stbiw__sbmaybegrow(a,1), (a)[stbiw__sbn(a)++] = (v))
 #define stbiw__sbcount(a)        ((a) ? stbiw__sbn(a) : 0)
-#define stbiw__sbfree(al, a)         ((a) ? STBIW_FREE(al, stbiw__sbraw(a)),0 : 0)
+#define stbiw__sbfree(a)         ((a) ? STBIW_FREE(stbiw__sbraw(a)),0 : 0)
 
-static void *stbiw__sbgrowf(stbiw_user_alloc const* al, void **arr, int increment, int itemsize)
+static void *stbiw__sbgrowf(void **arr, int increment, int itemsize)
 {
-   int m = *arr ? 2*stbiw__sbm(*arr)+increment : increment+1;
-   void *p = STBIW_REALLOC_SIZED(al, *arr ? stbiw__sbraw(*arr) : 0, *arr ? (stbiw__sbm(*arr)*itemsize + sizeof(int)*2) : 0, itemsize * m + sizeof(int)*2);
-   STBIW_ASSERT(p);
-   if (p) {
-      if (!*arr) ((int *) p)[1] = 0;
-      *arr = (void *) ((int *) p + 2);
-      stbiw__sbm(*arr) = m;
-   }
+   if (*arr == NULL || stbiw__mad2sizes_valid(2, stbiw__sbm(*arr), increment)) {
+      int m = *arr ? 2*stbiw__sbm(*arr)+increment : increment+1;
+      if (stbiw__mad2sizes_valid(itemsize, m, sizeof(int)*2)) {
+         void *p = STBIW_REALLOC_SIZED(*arr ? stbiw__sbraw(*arr) : 0, *arr ? (stbiw__sbm(*arr)*itemsize + sizeof(int)*2) : 0
+                                                                    , itemsize * m + sizeof(int)*2);
+         STBIW_ASSERT(p);
+         if (p) {
+            if (!*arr) ((int *) p)[1] = 0;
+            *arr = (void *) ((int *) p + 2);
+            stbiw__sbm(*arr) = m;
+         }
+      } else
+         *arr = 0; // force crash
+   } else
+      *arr = 0; // force crash
    return *arr;
 }
 
-static unsigned char *stbiw__zlib_flushf(stbiw_user_alloc const* al, unsigned char *data, unsigned int *bitbuffer, int *bitcount)
+static unsigned char *stbiw__zlib_flushf(unsigned char *data, unsigned int *bitbuffer, int *bitcount)
 {
    while (*bitcount >= 8) {
       stbiw__sbpush(data, STBIW_UCHAR(*bitbuffer));
@@ -904,7 +1055,7 @@ static unsigned int stbiw__zhash(unsigned char *data)
    return hash;
 }
 
-#define stbiw__zlib_flush() (out = stbiw__zlib_flushf(al, out, &bitbuf, &bitcount))
+#define stbiw__zlib_flush() (out = stbiw__zlib_flushf(out, &bitbuf, &bitcount))
 #define stbiw__zlib_add(code,codebits) \
       (bitbuf |= (code) << bitcount, bitcount += (codebits), stbiw__zlib_flush())
 #define stbiw__zlib_huffa(b,c)  stbiw__zlib_add(stbiw__zlib_bitrev(b,c),c)
@@ -920,7 +1071,7 @@ static unsigned int stbiw__zhash(unsigned char *data)
 
 #endif // STBIW_ZLIB_COMPRESS
 
-STBIWDEF unsigned char * stbi_zlib_compress(stbiw_user_alloc const* al, unsigned char *data, int data_len, int *out_len, int quality)
+STBIWDEF unsigned char * stbi_zlib_compress(unsigned char *data, int data_len, int *out_len, int quality)
 {
 #ifdef STBIW_ZLIB_COMPRESS
    // user provided a zlib compress implementation, use that
@@ -933,7 +1084,7 @@ STBIWDEF unsigned char * stbi_zlib_compress(stbiw_user_alloc const* al, unsigned
    unsigned int bitbuf=0;
    int i,j, bitcount=0;
    unsigned char *out = NULL;
-   unsigned char ***hash_table = (unsigned char***) STBIW_MALLOC(al, stbiw__ZHASH * sizeof(unsigned char**));
+   unsigned char ***hash_table = (unsigned char***) STBIW_MALLOC(stbiw__ZHASH * sizeof(unsigned char**));
    if (hash_table == NULL)
       return NULL;
    if (quality < 5) quality = 5;
@@ -1006,8 +1157,8 @@ STBIWDEF unsigned char * stbi_zlib_compress(stbiw_user_alloc const* al, unsigned
       stbiw__zlib_add(0,1);
 
    for (i=0; i < stbiw__ZHASH; ++i)
-      (void) stbiw__sbfree(al, hash_table[i]);
-   STBIW_FREE(al, hash_table);
+      (void) stbiw__sbfree(hash_table[i]);
+   STBIW_FREE(hash_table);
 
    // store uncompressed instead if compression was worse
    if (stbiw__sbn(out) > data_len + 2 + ((data_len+32766)/32767)*5) {
@@ -1117,15 +1268,15 @@ static unsigned char stbiw__paeth(int a, int b, int c)
 }
 
 // @OPTIMIZE: provide an option that always forces left-predict or paeth predict
-static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer, int flip_y)
+static void stbiw__encode_png_line(unsigned char *pixels, ptrdiff_t stride_bytes, int width, int height, int y, int n, int filter_type, signed char *line_buffer)
 {
    static int mapping[] = { 0,1,2,3,4 };
    static int firstmap[] = { 0,1,0,5,6 };
    int *mymap = (y != 0) ? mapping : firstmap;
    int i;
    int type = mymap[filter_type];
-   unsigned char *z = pixels + stride_bytes * (flip_y ? height-1-y : y);
-   int signed_stride = flip_y ? -stride_bytes : stride_bytes;
+   unsigned char *z = pixels + stride_bytes * (stbi__flip_vertically_on_write ? height-1-y : y);
+   ptrdiff_t signed_stride = stbi__flip_vertically_on_write ? -stride_bytes : stride_bytes;
 
    if (type==0) {
       memcpy(line_buffer, z, width*n);
@@ -1153,13 +1304,17 @@ static void stbiw__encode_png_line(unsigned char *pixels, int stride_bytes, int 
    }
 }
 
-STBIWDEF unsigned char *stbi_write_png_to_mem(stbiw_user_alloc const* al, const unsigned char *pixels, int stride_bytes, int x, int y, int n, int *out_len, int flip_y, int compression_level, int force_filter)
+STBIWDEF unsigned char *stbi_write_png_to_mem(const unsigned char *pixels, ptrdiff_t stride_bytes, int x, int y, int n, int *out_len)
 {
+   int force_filter = stbi_write_force_png_filter;
    int ctype[5] = { -1, 0, 4, 2, 6 };
    unsigned char sig[8] = { 137,80,78,71,13,10,26,10 };
    unsigned char *out,*o, *filt, *zlib;
    signed char *line_buffer;
    int j,zlen;
+
+   if (!stbiw__validate_dimensions(x, y, n))
+      return 0;
 
    if (stride_bytes == 0)
       stride_bytes = x * n;
@@ -1168,17 +1323,20 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(stbiw_user_alloc const* al, const 
       force_filter = -1;
    }
 
-   filt = (unsigned char *) STBIW_MALLOC(al, (x*n+1) * y); if (!filt) return 0;
-   line_buffer = (signed char *) STBIW_MALLOC(al, x * n); if (!line_buffer) { STBIW_FREE(al, filt); return 0; }
+   if (!stbiw__mad2sizes_valid(x,n,1)) return 0;
+   if (!stbiw__mul2sizes_valid((x*n+1),y)) return 0;
+
+   filt = (unsigned char *) STBIW_MALLOC((x*n+1) * y); if (!filt) return 0;
+   line_buffer = (signed char *) STBIW_MALLOC(x * n); if (!line_buffer) { STBIW_FREE(filt); return 0; }
    for (j=0; j < y; ++j) {
       int filter_type;
       if (force_filter > -1) {
          filter_type = force_filter;
-         stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, force_filter, line_buffer, flip_y);
+         stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, force_filter, line_buffer);
       } else { // Estimate the best filter by running through all of them:
          int best_filter = 0, best_filter_val = 0x7fffffff, est, i;
          for (filter_type = 0; filter_type < 5; filter_type++) {
-            stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, filter_type, line_buffer, flip_y);
+            stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, filter_type, line_buffer);
 
             // Estimate the entropy of the line using this filter; the less, the better.
             est = 0;
@@ -1191,7 +1349,7 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(stbiw_user_alloc const* al, const 
             }
          }
          if (filter_type != best_filter) {  // If the last iteration already got us the best filter, don't redo it
-            stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, best_filter, line_buffer, flip_y);
+            stbiw__encode_png_line((unsigned char*)(pixels), stride_bytes, x, y, j, n, best_filter, line_buffer);
             filter_type = best_filter;
          }
       }
@@ -1199,14 +1357,17 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(stbiw_user_alloc const* al, const 
       filt[j*(x*n+1)] = (unsigned char) filter_type;
       STBIW_MEMMOVE(filt+j*(x*n+1)+1, line_buffer, x*n);
    }
-   STBIW_FREE(al, line_buffer);
-   zlib = stbi_zlib_compress(al, filt, y*( x*n+1), &zlen, compression_level);
-   STBIW_FREE(al, filt);
+   STBIW_FREE(line_buffer);
+   zlib = stbi_zlib_compress(filt, y*( x*n+1), &zlen, stbi_write_png_compression_level);
+   STBIW_FREE(filt);
    if (!zlib) return 0;
 
    // each tag requires 12 bytes of overhead
-   out = (unsigned char *) STBIW_MALLOC(al, 8 + 12+13 + 12+zlen + 12);
-   if (!out) return 0;
+   out = (unsigned char *) STBIW_MALLOC(8 + 12+13 + 12+zlen + 12);
+   if (!out) {
+      STBIW_FREE(zlib);
+      return 0;
+   }
    *out_len = 8 + 12+13 + 12+zlen + 12;
 
    o=out;
@@ -1226,7 +1387,7 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(stbiw_user_alloc const* al, const 
    stbiw__wptag(o, "IDAT");
    STBIW_MEMMOVE(o, zlib, zlen);
    o += zlen;
-   STBIW_FREE(al, zlib);
+   STBIW_FREE(zlib);
    stbiw__wpcrc(&o, zlen);
 
    stbiw__wp32(o,0);
@@ -1239,42 +1400,29 @@ STBIWDEF unsigned char *stbi_write_png_to_mem(stbiw_user_alloc const* al, const 
 }
 
 #ifndef STBI_WRITE_NO_STDIO
-STBIWDEF int stbi_write_png(stbiw_user_alloc const* al, char const *filename, int x, int y, int comp, const void *data, int stride_bytes, int flip_y, int compression_level, int force_filter)
+STBIWDEF int stbi_write_png(char const *filename, int x, int y, int comp, const void *data, ptrdiff_t stride_bytes)
 {
    FILE *f;
    int len;
-   al = al ? al : &stbiw__default_alloc;
-   unsigned char *png = stbi_write_png_to_mem(al, (const unsigned char *) data, stride_bytes, x, y, comp, &len, flip_y, compression_level, force_filter);
+   unsigned char *png = stbi_write_png_to_mem((const unsigned char *) data, stride_bytes, x, y, comp, &len);
    if (png == NULL) return 0;
 
    f = stbiw__fopen(filename, "wb");
-   if (!f) { STBIW_FREE(al, png); return 0; }
+   if (!f) { STBIW_FREE(png); return 0; }
    fwrite(png, 1, len, f);
    fclose(f);
-   STBIW_FREE(al, png);
-   return 1;
-}
-STBIWDEF int stbi_write_png_file(stbiw_user_alloc const* al, FILE* f, int x, int y, int comp, const void  *data, int stride_in_bytes, int flip_y, int compression_level, int force_filter) {
-   int len;
-   unsigned char *png = stbi_write_png_to_mem(al, (const unsigned char *) data, stride_in_bytes, x, y, comp, &len, flip_y, compression_level, force_filter);
-   al = al ? al : &stbiw__default_alloc;
-   if (png == NULL) return 0;
-
-   if (!f) { STBIW_FREE(al, png); return 0; }
-   fwrite(png, 1, len, f);
-   STBIW_FREE(al, png);
+   STBIW_FREE(png);
    return 1;
 }
 #endif
 
-STBIWDEF int stbi_write_png_to_func(stbiw_user_alloc const* al, stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int stride_bytes, int flip_y, int compression_level, int force_filter)
+STBIWDEF int stbi_write_png_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data, ptrdiff_t stride_bytes)
 {
    int len;
-   al = al ? al : &stbiw__default_alloc;
-   unsigned char *png = stbi_write_png_to_mem(al, (const unsigned char *) data, stride_bytes, x, y, comp, &len, flip_y, compression_level, force_filter);
+   unsigned char *png = stbi_write_png_to_mem((const unsigned char *) data, stride_bytes, x, y, comp, &len);
    if (png == NULL) return 0;
    func(context, png, len);
-   STBIW_FREE(al, png);
+   STBIW_FREE(png);
    return 1;
 }
 
@@ -1290,8 +1438,9 @@ STBIWDEF int stbi_write_png_to_func(stbiw_user_alloc const* al, stbi_write_func 
 static const unsigned char stbiw__jpg_ZigZag[] = { 0,1,5,6,14,15,27,28,2,4,7,13,16,26,29,42,3,8,12,17,25,30,41,43,9,11,18,
       24,31,40,44,53,10,19,23,32,39,45,52,54,20,22,33,38,46,51,55,60,21,34,37,47,50,56,59,61,35,36,48,49,57,58,62,63 };
 
-static void stbiw__jpg_writeBits(stbi__write_context *s, int *bitBufP, int *bitCntP, const unsigned short *bs) {
-   int bitBuf = *bitBufP, bitCnt = *bitCntP;
+static void stbiw__jpg_writeBits(stbi__write_context *s, unsigned int *bitBufP, int *bitCntP, const unsigned short *bs) {
+   unsigned int bitBuf = *bitBufP;
+   int bitCnt = *bitCntP;
    bitCnt += bs[1];
    bitBuf |= bs[0] << (24 - bitCnt);
    while(bitCnt >= 8) {
@@ -1365,7 +1514,7 @@ static void stbiw__jpg_calcBits(int val, unsigned short bits[2]) {
    bits[0] = val & ((1<<bits[1])-1);
 }
 
-static int stbiw__jpg_processDU(stbi__write_context *s, int *bitBuf, int *bitCnt, float *CDU, int du_stride, float *fdtbl, int DC, const unsigned short HTDC[256][2], const unsigned short HTAC[256][2]) {
+static int stbiw__jpg_processDU(stbi__write_context *s, unsigned int *bitBuf, int *bitCnt, float *CDU, int du_stride, float *fdtbl, int DC, const unsigned short HTDC[256][2], const unsigned short HTAC[256][2]) {
    const unsigned short EOB[2] = { HTAC[0x00][0], HTAC[0x00][1] };
    const unsigned short M16zeroes[2] = { HTAC[0xF0][0], HTAC[0xF0][1] };
    int dataOff, i, j, n, diff, end0pos, x, y;
@@ -1435,7 +1584,7 @@ static int stbiw__jpg_processDU(stbi__write_context *s, int *bitBuf, int *bitCnt
    return DU[0];
 }
 
-static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, int comp, const void* data, int quality, int flip_y) {
+static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, int comp, const void* data, int quality, ptrdiff_t stride_in_bytes) {
    // Constants that don't pollute global namespace
    static const unsigned char std_dc_luminance_nrcodes[] = {0,0,1,5,1,1,1,1,1,1,0,0,0,0,0,0,0};
    static const unsigned char std_dc_luminance_values[] = {0,1,2,3,4,5,6,7,8,9,10,11};
@@ -1511,9 +1660,12 @@ static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, in
    float fdtbl_Y[64], fdtbl_UV[64];
    unsigned char YTable[64], UVTable[64];
 
-   if(!data || !width || !height || comp > 4 || comp < 1) {
+   if (!data || !stbiw__validate_dimensions(width, height, comp)) {
       return 0;
    }
+
+   if (stride_in_bytes == 0)
+      stride_in_bytes = comp*width;
 
    quality = quality ? quality : 90;
    subsample = quality <= 90 ? 1 : 0;
@@ -1563,7 +1715,8 @@ static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, in
    {
       static const unsigned short fillBits[] = {0x7F, 7};
       int DCY=0, DCU=0, DCV=0;
-      int bitBuf=0, bitCnt=0;
+      unsigned int bitBuf=0;
+      int bitCnt=0;
       // comp == 2 is grey+alpha (alpha is ignored)
       int ofsG = comp > 2 ? 1 : 0, ofsB = comp > 2 ? 2 : 0;
       const unsigned char *dataR = (const unsigned char *)data;
@@ -1577,10 +1730,10 @@ static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, in
                for(row = y, pos = 0; row < y+16; ++row) {
                   // row >= height => use last input row
                   int clamped_row = (row < height) ? row : height - 1;
-                  int base_p = (flip_y ? (height-1-clamped_row) : clamped_row)*width*comp;
+                  ptrdiff_t base_p = (stbi__flip_vertically_on_write ? (height-1-clamped_row) : clamped_row)*stride_in_bytes;
                   for(col = x; col < x+16; ++col, ++pos) {
                      // if col >= width => use pixel from last input column
-                     int p = base_p + ((col < width) ? col : (width-1))*comp;
+                     ptrdiff_t p = base_p + ((col < width) ? col : (width-1))*comp;
                      float r = dataR[p], g = dataG[p], b = dataB[p];
                      Y[pos]= +0.29900f*r + 0.58700f*g + 0.11400f*b - 128;
                      U[pos]= -0.16874f*r - 0.33126f*g + 0.50000f*b;
@@ -1615,10 +1768,10 @@ static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, in
                for(row = y, pos = 0; row < y+8; ++row) {
                   // row >= height => use last input row
                   int clamped_row = (row < height) ? row : height - 1;
-                  int base_p = (flip_y ? (height-1-clamped_row) : clamped_row)*width*comp;
+                  ptrdiff_t base_p = (stbi__flip_vertically_on_write ? (height-1-clamped_row) : clamped_row)*stride_in_bytes;
                   for(col = x; col < x+8; ++col, ++pos) {
                      // if col >= width => use pixel from last input column
-                     int p = base_p + ((col < width) ? col : (width-1))*comp;
+                     ptrdiff_t p = base_p + ((col < width) ? col : (width-1))*comp;
                      float r = dataR[p], g = dataG[p], b = dataB[p];
                      Y[pos]= +0.29900f*r + 0.58700f*g + 0.11400f*b - 128;
                      U[pos]= -0.16874f*r - 0.33126f*g + 0.50000f*b;
@@ -1644,30 +1797,45 @@ static int stbi_write_jpg_core(stbi__write_context *s, int width, int height, in
    return 1;
 }
 
-STBIWDEF int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int quality, int flip_y)
+STBIWDEF int stbi_write_jpg_strided_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void  *data, ptrdiff_t stride_in_bytes, int quality)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    stbi__start_write_callbacks(&s, func, context);
-   return stbi_write_jpg_core(&s, x, y, comp, (void *) data, quality, flip_y);
+   return stbi_write_jpg_core(&s, x, y, comp, (void *) data, quality, stride_in_bytes);
 }
 
+STBIWDEF int stbi_write_jpg_to_func(stbi_write_func *func, void *context, int x, int y, int comp, const void *data, int quality)
+{
+   return stbi_write_jpg_strided_to_func(func, context, x, y, comp, data, 0, quality);
+}
 
 #ifndef STBI_WRITE_NO_STDIO
-STBIWDEF int stbi_write_jpg(char const *filename, int x, int y, int comp, const void *data, int quality, int flip_y)
+STBIWDEF int stbi_write_jpg_strided(char const *filename, int x, int y, int comp, const void  *data, ptrdiff_t stride_in_bytes, int quality)
 {
-   stbi__write_context s = { 0 };
+   stbi__write_context s;
+   memset(&s, 0, sizeof(s));
    if (stbi__start_write_file(&s,filename)) {
-      int r = stbi_write_jpg_core(&s, x, y, comp, data, quality, flip_y);
-      stbi__end_write_file(&s);
-      return r;
+      int r = stbi_write_jpg_core(&s, x, y, comp, data, quality, stride_in_bytes);
+      return stbi__end_write_file(&s, r);
    } else
       return 0;
+}
+
+STBIWDEF int stbi_write_jpg(char const *filename, int x, int y, int comp, const void *data, int quality)
+{
+   return stbi_write_jpg_strided(filename, x, y, comp, data, 0, quality);
 }
 #endif
 
 #endif // STB_IMAGE_WRITE_IMPLEMENTATION
 
 /* Revision history
+      1.19  (2021-11-19) bugfixes
+      1.18  (2021-11-19) bugfixes
+      1.17  (2021-11-12)
+             add _strided functions
+             bugfixes
       1.16  (2021-07-11)
              make Deflate code emit uncompressed blocks when it would otherwise expand
              support writing BMPs with alpha channel

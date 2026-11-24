@@ -1,144 +1,138 @@
-#include "../include/chimatools/chimatools.hpp"
+#define CHIMA_INCLUDE_IOSTREAM
+#include <chimatools/chimatools.hpp>
 
+#include <algorithm>
+#include <fstream>
 #include <iostream>
 
-static constexpr bool use_noexcept = true;
-static constexpr chima_u32 padding = 0;
+static void run_with_exceptions() {
+  chima::Spritesheet presheet("./examples/data/sheet.chima");
+  std::cout << "Loaded sheet.chima: " << presheet.width() << "x" << presheet.height()
+            << " (channels: " << (int)presheet.channels() << ")\n";
+  const auto pre_sprites = presheet.sprites();
+  std::cout << "Total sprites: " << pre_sprites.size() << ". Sample of sprites:\n";
+  for (size_t i = 0; i < std::min(size_t{5}, pre_sprites.size()); ++i) {
+    const auto& sp = pre_sprites[i];
+    std::cout << "  [" << i << "] " << std::string_view(sp.name, sp.name_len) << " at (" << sp.x
+              << ", " << sp.y << ") " << sp.width << "x" << sp.height
+              << " frametime=" << sp.frametime << "\n";
+  }
+  if (pre_sprites.size() > 5) {
+    std::cout << "  ... and " << (pre_sprites.size() - 5) << " more sprites\n";
+  }
 
-[[noreturn]] void die(const chima::error& err) {
-  std::cout << "CHIMA ERROR (" << err.code() << "): " << err.what() << "\n";
-  std::exit(1);
+  chima::Image mari("./examples/data/witchmacs_small.png", CHIMA_DEPTH_8U);
+  std::cout << "Loaded mari: " << mari.width() << "x" << mari.height()
+            << " channels: " << (int)mari.channels() << "\n";
+
+  chima::Image chimata("./examples/data/chimata_small.png", CHIMA_DEPTH_8U);
+  std::cout << "Loaded chimata: " << chimata.width() << "x" << chimata.height() << "\n";
+
+  std::ifstream gif_file("./examples/data/keiki_hello.gif", std::ios::binary);
+  if (!gif_file) {
+    throw std::runtime_error("Could not open keiki_hello.gif stream");
+  }
+  chima::ImageAnim keiki(gif_file, CHIMA_DEPTH_8U);
+
+  const auto entries = keiki.entries();
+  std::cout << "Loaded keiki anim entries count: " << entries.size() << "\n";
+  for (size_t i = 0; i < entries.size(); ++i) {
+    std::cout << "  Frame " << i << ": " << entries[i].width << "x" << entries[i].height
+              << " frametime=" << entries[i].frametime << "\n";
+  }
+
+  chima::AtlasBuff atlas;
+  atlas.append(mari, 0, "witchmacs");
+  atlas.append(chimata, 0, "chimata");
+  atlas.append(keiki, "keiki");
+
+  const chima::SpritesheetOpts opts = {
+    .padding = 2,
+    .max_width = 4096,
+    .max_height = 4096,
+    .flags = CHIMA_SHEET_BASE2_DIMS,
+    .background = {.r = 0, .g = 0, .b = 0, .a = 0},
+    .method = CHIMA_PACK_SKYLINE_BF,
+  };
+
+  chima::Spritesheet sheet(atlas, CHIMA_DEPTH_8U, &opts);
+  std::cout << "Created spritesheet: " << sheet.width() << "x" << sheet.height()
+            << " channels=" << (int)sheet.channels() << "\n";
+
+  const auto sprites = sheet.sprites();
+  std::cout << "Sprites in sheet (" << sprites.size() << "):\n";
+  for (const auto& sp : sprites) {
+    std::string_view name(sp.name, sp.name_len);
+    std::cout << "  " << name << " at (" << sp.x << ", " << sp.y << ") size " << sp.width << "x"
+              << sp.height << " frametime=" << sp.frametime << "\n";
+  }
+
+  const char* out_path = "output_cpp.chima";
+  if (sheet.write(out_path, CHIMA_IMAGE_FORMAT_PNG) != CHIMA_OK) {
+    throw std::runtime_error("Failed to write spritesheet");
+  }
+
+  chima::Spritesheet loaded(out_path);
+  std::cout << "Successfully loaded back spritesheet: " << loaded.width() << "x" << loaded.height()
+            << " sprites: " << loaded.sprites().size() << "\n";
+
+  std::remove(out_path);
 }
 
-void run_thing() {
-  // chima::context is the only owning RAII resource by default
-  // Use chima::context_view if you need a non-owning wrapper
-  chima::context chima;
-
-  chima::image mari(chima, CHIMA_DEPTH_8U, "./examples/data/witchmacs.png");
-  chima::scoped_resource mari_scope(chima, mari);
-
-  chima::image blank(chima, 512, 512, 4, CHIMA_DEPTH_8U, chima::color(1.f, 1.f, 1.f));
-  chima::scoped_resource blank_scope(chima, blank);
-  blank.composite(mari, 0, 0);
-
-  chima::image chimata(chima, CHIMA_DEPTH_8U, "./examples/data/chimata.png");
-  chima::scoped_resource chimata_scope(chima, chimata);
-
-  chima::image_anim keiki(chima, "./examples/data/keiki_hello.gif");
-  chima::scoped_resource keiki_scope(chima, keiki);
-
-  chima::sheet_data data(chima);
-  chima::scoped_resource data_scope(chima, data);
-  data.add_anim(keiki, "keiki_hello").add_image(chimata, "chimata");
-
-  chima::spritesheet spritesheet(chima, data, padding, chima::color(1.f, 1.f, 1.f));
-  chima::scoped_resource spritesheet_scope(chima, spritesheet);
-
-#ifdef CHIMA_NO_DOWNCASTING
-  const auto& atlas = spritesheet.get().atlas;
-  const auto res =
-    chima_write_image(chima, &atlas, CHIMA_FILE_FORMAT_PNG, "./examples/data/test_sheet.png");
-  if (res != CHIMA_NO_ERROR) {
-    throw chima::error(res);
-  }
-#else
-  spritesheet.atlas().write(chima, CHIMA_FILE_FORMAT_PNG, "./examples/data/test_sheet.png");
-#endif
-  spritesheet.write(chima, CHIMA_FILE_FORMAT_PNG, "./examples/data/test_sheet.chima");
-}
-
-void run_thing_noexcept() noexcept {
-  // noexcept named constructor versions returning a `std::optional` wrapped value.
-  // `err` is optional.
-  chima::error err;
-  auto chima = chima::context::create(nullptr, &err);
-  if (!chima) {
-    die(err);
+static void run_with_monadic_expected() {
+  auto mari_res = chima::Image::load("./examples/data/witchmacs_small.png", CHIMA_DEPTH_8U);
+  if (!mari_res) {
+    std::cerr << "Failed to load mari: " << mari_res.error().what() << "\n";
+    return;
   }
 
-  auto mari = chima::image::load(*chima, CHIMA_DEPTH_8U, "./examples/data/witchmacs.png", &err);
-  if (!mari) {
-    die(err);
-  }
-  chima::scoped_resource mari_scope(*chima, *mari);
-
-  auto blank = chima::image::make_blank(*chima, 512, 512, 4, CHIMA_DEPTH_8U,
-                                        chima::color(1.f, 1.f, 1.f), &err);
-  if (!blank) {
-    die(err);
-  }
-  chima::scoped_resource blank_scope(*chima, *blank);
-  blank->composite(*mari, 0, 0, &err);
-  if (err) {
-    die(err);
+  auto blank_res = chima::Image::make_blank(128, 128, CHIMA_DEPTH_8U);
+  if (!blank_res) {
+    std::cerr << "Failed to make blank: " << blank_res.error().what() << "\n";
+    return;
   }
 
-  auto chimata = chima::image::load(*chima, CHIMA_DEPTH_8U, "./examples/data/chimata.png", &err);
-  if (!chimata) {
-    die(err);
-  }
-  chima::scoped_resource chimata_scope(*chima, *chimata);
-
-  auto keiki = chima::image_anim::load(*chima, "./examples/data/keiki_hello.gif", &err);
-  if (!keiki) {
-    die(err);
-  }
-  chima::scoped_resource keiki_scope(*chima, *keiki);
-
-  auto data = chima::sheet_data::create(*chima, &err);
-  if (!data) {
-    die(err);
-  }
-  chima::scoped_resource data_scope(*chima, *data);
-  data->add_anim(*keiki, "keiki_hello", &err);
-  if (err) {
-    die(err);
-  }
-  data->add_image(*chimata, "chimata");
-  if (err) {
-    die(err);
+  auto atlas_res = chima::AtlasBuff::create();
+  if (!atlas_res) {
+    std::cerr << "Failed to create atlas: " << atlas_res.error().what() << "\n";
+    return;
   }
 
-  auto spritesheet =
-    chima::spritesheet::make_from_data(*chima, *data, padding, chima::color(1.f, 1.f, 1.f), &err);
-  if (!spritesheet) {
-    die(err);
-  }
-  chima::scoped_resource spritesheet_scope(*chima, *spritesheet);
+  atlas_res->append(*mari_res, 1, "mari");
+  atlas_res->append(*blank_res, 2, "blank");
 
-#ifdef CHIMA_NO_DOWNCASTING
-  const auto& atlas = spritesheet->get().atlas;
-  const auto res =
-    chima_write_image(*chima, &atlas, CHIMA_FILE_FORMAT_PNG, "./examples/data/test_sheet.png");
-  if (res != CHIMA_NO_ERROR) {
-    err = res;
-    die(err);
-  }
-#else
-  spritesheet->atlas().write(*chima, CHIMA_FILE_FORMAT_PNG, "./examples/data/test_sheet.png",
-                             &err);
-  if (err) {
-    die(err);
-  }
-#endif
-  spritesheet->write(*chima, CHIMA_FILE_FORMAT_PNG, "./examples/data/test_sheet.chima", &err);
-  if (err) {
-    die(err);
+  auto sheet_res = chima::Spritesheet::create(*atlas_res, CHIMA_DEPTH_8U);
+  const auto sz = sheet_res
+                    .transform([](const chima::Spritesheet& sheet) {
+                      std::cout << "Monadic pipeline created sheet: " << sheet.width() << "x"
+                                << sheet.height() << " with " << sheet.sprites().size()
+                                << " sprites\n";
+                      return sheet.sprites().size();
+                    })
+                    .or_else([](const chima::Error& err) {
+                      std::cerr << "Monadic pipeline failed: " << err.what() << "\n";
+                      return size_t{0};
+                    });
+  (void)sz;
+
+  auto sheet_file_res = chima::Spritesheet::load("./examples/data/sheet.chima");
+  if (sheet_file_res) {
+    std::cout << "Monadic load of sheet.chima successful: " << sheet_file_res->width() << "x"
+              << sheet_file_res->height() << " with " << sheet_file_res->sprites().size()
+              << " sprites\n";
   }
 }
 
 int main() {
-  if (use_noexcept) {
-    run_thing_noexcept();
-  } else {
-    try {
-      run_thing();
-    } catch (chima::error& err) {
-      std::cout << "CHIMA ERROR (" << err.code() << "): " << err.what() << "\n";
-      return 1;
-    }
+  try {
+    run_with_exceptions();
+    run_with_monadic_expected();
+  } catch (const chima::Error& e) {
+    std::cerr << "Caught chima::Error: " << e.what() << " (code: " << (int)e.code() << ")\n";
+    return 1;
+  } catch (const std::exception& e) {
+    std::cerr << "Caught std::exception: " << e.what() << "\n";
+    return 1;
   }
-  std::cout << "done!!1!11\n";
   return 0;
 }

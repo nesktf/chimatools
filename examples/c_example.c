@@ -1,71 +1,97 @@
-#include "../include/chimatools/chimatools.h"
-#include <assert.h>
+#include <chimatools/chimatools.h>
 #include <stdio.h>
+#include <stdlib.h>
 
-#define BREAK() __asm("int3")
-#define checkometoda() printf("%i:%s\n", __LINE__, chima_error_string(res)); assert(!res)
-
-static void print_sprite_transf(chima_sprite const* sprite, chima_u32 w, chima_u32 h) {
-  chima_uv_transf transf = chima_calc_uv_transform(w, h,
-                                                   sprite->rect, CHIMA_UV_FLAG_FLIP_Y);
-  printf("(x: %d, w: %d) -> (%f %f)\n", sprite->rect.x, sprite->rect.width,
-         transf.x_lin, transf.x_con);
-  printf("(y: %d, h: %d) -> (%f %f)\n", sprite->rect.y, sprite->rect.height,
-         transf.y_lin, transf.y_con);
+static void check_status(chima_Status status, const char* msg) {
+  if (status != CHIMA_OK) {
+    fprintf(stderr, "Error %d: %s\n", (int)status, msg);
+    exit(1);
+  }
 }
 
-int main() {
-  chima_context chima;
-  chima_create_context(&chima, NULL);
+int main(void) {
+  chima_Spritesheet presheet = chima_load_sheet_file("./examples/data/sheet.chima");
+  check_status(CHIMA_CHECK(presheet), "Failed to load ./examples/data/sheet.chima");
 
-  chima_result res;
-  chima_image blank;
-  const chima_color col = (chima_color){.r = 1.f, .g = 1.f, .b = 1.f, .a = 1.f};
-  res = chima_gen_blank_image(chima, &blank, 512, 512, 4, CHIMA_DEPTH_8U, col);
-  checkometoda();
+  printf("Loaded sheet: %ux%u, channels: %u\n", chima_sheet_width(presheet),
+         chima_sheet_height(presheet), chima_sheet_channels(presheet));
 
-  chima_image mari;
-  res = chima_load_image(chima, &mari, CHIMA_DEPTH_8U, "./examples/data/witchmacs.png");
-  checkometoda();
+  const chima_Sprite* pre_sprites = NULL;
+  size_t pre_sprite_count = 0;
+  check_status(chima_sheet_sprites(presheet, &pre_sprites, &pre_sprite_count),
+               "Get sprites from preloaded sheet");
 
-  res = chima_composite_image(&blank, &mari, 0, 0);
-  checkometoda();
+  printf("Total sprites: %zu. Sample of sprites:\n", pre_sprite_count);
+  for (size_t i = 0; i < (pre_sprite_count < 5 ? pre_sprite_count : 5); ++i) {
+    printf("  [%zu] %.*s (pos: %u,%u, size: %ux%u, frametime: %u)\n", i,
+           (int)pre_sprites[i].name_len, pre_sprites[i].name, pre_sprites[i].x, pre_sprites[i].y,
+           pre_sprites[i].width, pre_sprites[i].height, pre_sprites[i].frametime);
+  }
+  if (pre_sprite_count > 5) {
+    printf("  ... and %zu more sprites\n", pre_sprite_count - 5);
+  }
+  chima_destroy_sheet(presheet);
 
-  chima_image_anim keiki;
-  res = chima_load_image_anim(chima, &keiki, "./examples/data/keiki_hello.gif");
-  checkometoda();
+  chima_Image mari =
+    chima_load_image_file("./examples/data/witchmacs_small.png", CHIMA_DEPTH_8U, 0);
+  check_status(CHIMA_CHECK(mari), "Failed to load witchmacs_small.png");
 
-  chima_sheet_data data;
-  res = chima_create_sheet_data(chima, &data);
-  checkometoda();
+  chima_Image chimata =
+    chima_load_image_file("./examples/data/chimata_small.png", CHIMA_DEPTH_8U, 0);
+  check_status(CHIMA_CHECK(chimata), "Failed to load chimata_small.png");
 
-  res = chima_sheet_add_image_anim(data, &keiki, "keiki_hello");
-  checkometoda();
+  chima_ImageAnim keiki =
+    chima_load_anim_file("./examples/data/keiki_hello.gif", CHIMA_DEPTH_8U, 0);
+  check_status(CHIMA_CHECK(keiki), "Failed to load keiki_hello.gif");
 
-  chima_image chimata;
-  res = chima_load_image(chima, &chimata, CHIMA_DEPTH_8U, "./examples/data/chimata.png");
-  checkometoda();
+  chima_AtlasBuff atlas = chima_create_atlas_buff();
+  check_status(CHIMA_CHECK(atlas), "Failed to create atlas buff");
 
-  res = chima_sheet_add_image(data, &chimata, "chimata");
-  checkometoda();
+  check_status(chima_atlas_append(atlas, mari, 0, "witchmacs"), "Append mari");
+  check_status(chima_atlas_append(atlas, chimata, 0, "chimata"), "Append chimata");
+  check_status(chima_atlas_append_anim(atlas, keiki, "keiki"), "Append keiki anim");
 
-  chima_spritesheet sheet;
-  res = chima_gen_spritesheet(chima, &sheet, data, 0, col);
-  checkometoda();
+  chima_SpritesheetOpts opts = {
+    .padding = 2,
+    .max_width = 4096,
+    .max_height = 4096,
+    .flags = CHIMA_SHEET_BASE2_DIMS,
+    .background = {.r = 0, .g = 0, .b = 0, .a = 0},
+    .method = CHIMA_PACK_SKYLINE_BF,
+  };
 
-  printf("sz: (w: %d, h: %d)\n", sheet.atlas.extent.width, sheet.atlas.extent.height);
-  for (size_t i = 0; i < sheet.sprite_count; ++i) {
-    print_sprite_transf(&sheet.sprites[i], sheet.atlas.extent.width, sheet.atlas.extent.height);
-    printf("\n");
+  chima_Spritesheet sheet = chima_create_sheet(atlas, CHIMA_DEPTH_8U, &opts);
+  check_status(CHIMA_CHECK(sheet), "Failed to create spritesheet");
+
+  printf("Created spritesheet: %ux%u (channels: %u)\n", chima_sheet_width(sheet),
+         chima_sheet_height(sheet), chima_sheet_channels(sheet));
+
+  const chima_Sprite* sprites = NULL;
+  size_t sprite_count = 0;
+  check_status(chima_sheet_sprites(sheet, &sprites, &sprite_count), "Get sprites");
+
+  for (size_t i = 0; i < sprite_count; ++i) {
+    printf("  Sprite %zu: %s (pos: %u,%u, size: %ux%u, frametime: %u)\n", i, sprites[i].name,
+           sprites[i].x, sprites[i].y, sprites[i].width, sprites[i].height, sprites[i].frametime);
   }
 
-  BREAK();
+  const char* out_file = "output.chima";
+  check_status(chima_write_sheet_file(sheet, CHIMA_IMAGE_FORMAT_PNG, out_file),
+               "Write sheet file");
+  printf("Saved spritesheet to %s\n", out_file);
 
-  chima_destroy_spritesheet(chima, &sheet);
-  chima_destroy_sheet_data(data);
-  chima_destroy_image_anim(chima, &keiki);
-  chima_destroy_image(chima, &chimata);
-  chima_destroy_image(chima, &mari);
-  chima_destroy_image(chima, &blank);
-  chima_destroy_context(chima);
+  chima_Spritesheet loaded = chima_load_sheet_file(out_file);
+  check_status(CHIMA_CHECK(loaded), "Load sheet file");
+  printf("Successfully loaded %s back (%ux%u)\n", out_file, chima_sheet_width(loaded),
+         chima_sheet_height(loaded));
+
+  chima_destroy_sheet(loaded);
+  chima_destroy_sheet(sheet);
+  chima_destroy_atlas_buff(atlas);
+  chima_destroy_anim(keiki);
+  chima_destroy_image(chimata);
+  chima_destroy_image(mari);
+
+  remove(out_file);
+  return 0;
 }

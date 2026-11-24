@@ -1,93 +1,185 @@
-#include "./internal.h"
+#include "./chimatools_internal.h"
 
-#include <stdlib.h>
 #include <string.h>
 
-const char* chima_error_string(chima_result ret) {
-  switch (ret) {
-    case CHIMA_NO_ERROR: return "No error";
-    case CHIMA_ALLOC_FAILURE: return "Allocation failure";
-    case CHIMA_FILE_OPEN_FAILURE: return "Failed to open file";
-    case CHIMA_FILE_WRITE_FAILURE: return "Failed to write file";
-    case CHIMA_FILE_EOF: return "Reached end of file";
-    case CHIMA_INVALID_FILE_FORMAT: return "Invalid file format";
-    case CHIMA_IMAGE_PARSE_FAILURE: return "Failed to parse image data";
-    case CHIMA_INVALID_VALUE: return "Invalid parameter provided";
-    case CHIMA_UNSUPPORTED_FORMAT : return "Unsupported format provided";
-    case CHIMA_PACKING_FAILED: return "Rectangle packing failed";
-    default: return "Unknown error";
+#define ARENA_ALIGNMENT 16
+
+static struct chima_ArenaBlock* arena_new_block(chima_Arena* arena, size_t min_size) {
+  size_t cap = arena->block_size;
+  if (cap < min_size) {
+    cap = min_size;
   }
+
+  const size_t total_size = sizeof(chima_ArenaBlock) + cap;
+  void* ptr = CHIMA_MALLOC(total_size);
+  if (!ptr) {
+    return NULL;
+  }
+
+  chima_ArenaBlock* block = ptr;
+  block->base = ptr + sizeof(chima_ArenaBlock);
+  block->used = 0;
+  block->capacity = cap;
+  block->next = NULL;
+
+  arena->total_allocated += total_size;
+  if (arena->current) {
+    arena->current->next = block;
+  } else {
+    arena->head = block;
+  }
+  arena->current = block;
+
+  return block;
 }
 
-static void* chima_malloc(void* user, size_t size) {
-  CHIMA_UNUSED(user);
-  void* mem = malloc(size);
-  // printf("- MALLOC: %p (%zu)\n", mem, size);
-  return mem;
+chima_Arena* chima__create_arena(size_t block_size) {
+  chima_Arena* arena = CHIMA_MALLOC(sizeof(chima_Arena));
+  if (!arena) {
+    return NULL;
+  }
+
+  arena->head = NULL;
+  arena->current = NULL;
+  arena->total_allocated = sizeof(chima_Arena);
+  arena->block_size = block_size > 0 ? block_size : CHIMA_ARENA_DEFAULT_BLOCK_SIZE;
+
+  return arena;
 }
 
-static void chima_free(void* user, void* ptr) {
-  CHIMA_UNUSED(user);
-  // printf("- FREE: %p\n", ptr);
+void chima__arena_reset(chima_Arena* arena) {
+  if (!arena) {
+    return;
+  }
+  chima_ArenaBlock* head = arena->head;
+  while (head) {
+    head->used = 0;
+    head = head->next;
+  }
+  arena->current = arena->head;
+}
+
+size_t chima__arena_save_offset(chima_Arena* arena) {
+  if (!arena) {
+    return 0;
+  }
+  size_t total = 0;
+  chima_ArenaBlock* b = arena->head;
+  while (b) {
+    total += b->used;
+    if (b == arena->current) {
+      break;
+    }
+    b = b->next;
+  }
+  return total;
+}
+
+void chima__arena_reset_offset(chima_Arena* arena, size_t off) {
+  if (!arena) {
+    return;
+  }
+  size_t acc = 0;
+  chima_ArenaBlock* b = arena->head;
+  while (b) {
+    if (acc + b->used >= off) {
+      b->used = off - acc;
+      arena->current = b;
+      b = b->next;
+      while (b) {
+        b->used = 0;
+        b = b->next;
+      }
+      return;
+    }
+    acc += b->used;
+    b = b->next;
+  }
+  arena->current = arena->head;
+}
+
+void* chima__arena_alloc(chima_Arena* arena, size_t size) {
+  if (!arena || size == 0) {
+    return NULL;
+  }
+
+  const size_t aligned = (size + (ARENA_ALIGNMENT - 1)) & ~(size_t)(ARENA_ALIGNMENT - 1);
+  chima_ArenaBlock* block = arena->current;
+  if (!block || block->used + aligned > block->capacity) {
+    block = arena_new_block(arena, aligned);
+    if (!block) {
+      return NULL;
+    }
+  }
+
+  void* ptr = block->base + block->used;
+  block->used += aligned;
+  return ptr;
+}
+
+char* chima__arena_strndup(chima_Arena* arena, const char* str, size_t len) {
+  if (!arena || !str) {
+    return NULL;
+  }
+
+  char* dst = chima__arena_alloc(arena, len + 1);
+  if (!dst) {
+    return NULL;
+  }
+
+  if (len > 0) {
+    memcpy(dst, str, len);
+  }
+  dst[len] = '\0';
+  return dst;
+}
+
+void chima__destroy_arena(chima_Arena* arena) {
+  if (!arena) {
+    return;
+  }
+
+  chima_ArenaBlock* block = arena->head;
+  while (block) {
+    chima_ArenaBlock* next = block->next;
+    const size_t total_size = sizeof(chima_ArenaBlock) + block->capacity;
+    CHIMA_FREE(block, total_size);
+    block = next;
+  }
+
+  CHIMA_FREE(arena, sizeof(chima_Arena));
+}
+
+static void* chima__malloc(size_t sz, void* user) {
+  UNUSED(user);
+  return malloc(sz);
+}
+
+static void* chima__realloc(void* ptr, size_t oldsz, size_t newsz, void* user) {
+  UNUSED(user);
+  UNUSED(oldsz);
+  return realloc(ptr, newsz);
+}
+
+static void chima__dealloc(void* ptr, size_t size, void* user) {
+  UNUSED(size);
+  UNUSED(user);
   free(ptr);
 }
 
-static void* chima_realloc(void* user, void* ptr, size_t oldsz, size_t newsz) {
-  CHIMA_UNUSED(user);
-  CHIMA_UNUSED(oldsz);
-  void* mem = realloc(ptr, newsz);
-  // printf("- REALLOC: %p (%zu) -> %p (%zu)\n", ptr, oldsz, mem, newsz);
-  return mem;
-}
+_Thread_local chima_Alloc chima__alloc = {
+  .alloc = &chima__malloc,
+  .realloc = &chima__realloc,
+  .dealloc = &chima__dealloc,
+  .user = NULL,
+};
 
-#define ATLAS_MAX_SIZE  16384
-#define ATLAS_INIT_SIZE 512
-#define ATLAS_GROW_FAC  2.0f
-
-chima_result chima_create_context(chima_context* chima,
-                                            const chima_alloc* alloc) {
-  if (!chima) {
-    return CHIMA_INVALID_VALUE;
-  }
-
-  chima_alloc alloc_funcs;
-  if (alloc && alloc->malloc && alloc->realloc && alloc->free) {
-    alloc_funcs = *alloc;
-  } else {
-    alloc_funcs.user = NULL;
-    alloc_funcs.malloc = &chima_malloc;
-    alloc_funcs.free = &chima_free;
-    alloc_funcs.realloc = &chima_realloc;
-  }
-  CHIMA_ASSERT(alloc_funcs.malloc);
-  CHIMA_ASSERT(alloc_funcs.free);
-  CHIMA_ASSERT(alloc_funcs.realloc);
-
-  chima_context ctx = alloc_funcs.malloc(alloc_funcs.user, sizeof(chima_context_));
-  if (!ctx) {
-    *chima = NULL;
-    return CHIMA_ALLOC_FAILURE;
-  }
-  memset(ctx, 0, sizeof(*ctx));
-
-  ctx->mem_user = alloc_funcs.user;
-  ctx->mem_alloc = alloc_funcs.malloc;
-  ctx->mem_realloc = alloc_funcs.realloc;
-  ctx->mem_free = alloc_funcs.free;
-  ctx->atlas_grow_fac = ATLAS_GROW_FAC;
-  ctx->atlas_initial = ATLAS_INIT_SIZE;
-
-  (*chima) = ctx;
-  return CHIMA_NO_ERROR;
-}
-
-void chima_destroy_context(chima_context chima) {
-  if (!chima) {
+CHIMA_API void chima_set_alloc(const chima_Alloc* alloc) {
+  if (!alloc) {
     return;
   }
-  void* user = chima->mem_user;
-  PFN_chima_free mem_free = chima->mem_free;
-  CHIMA_ASSERT(mem_free);
-  memset(chima, 0, sizeof(*chima));
-  mem_free(user, chima);
+  if (!alloc->alloc || !alloc->realloc || !alloc->dealloc) {
+    return;
+  }
+  chima__alloc = *alloc;
 }

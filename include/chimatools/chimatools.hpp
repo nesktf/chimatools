@@ -1,1132 +1,1017 @@
-#ifndef CHIMATOOLS_HPP_
-#define CHIMATOOLS_HPP_
+#ifndef CHIMATOOLS_HPP
+#define CHIMATOOLS_HPP
 
-#include "./chimatools.h"
+#include <chimatools/chimatools.h>
+
+#include <stdexcept>
+#include <string_view>
+#include <utility>
 
 #ifndef CHIMA_ASSERT
 #include <cassert>
-#define CHIMA_ASSERT(cond) assert(cond)
+#define CHIMA_ASSERT assert
 #endif
 
-#if defined(CHIMA_DISABLE_EXCEPTIONS) && CHIMA_DISABLE_EXCEPTIONS
-#define CHIMA_THROW(err)          CHIMA_ASSERT(false && "Thrown exception " #err)
-#define CHIMA_THROW_IF(cond, err) CHIMA_ASSERT(false && "Condition " #cond " failed, thrown " #err)
-#else
-#define CHIMA_THROW(err) throw err
-#define CHIMA_THROW_IF(cond, err) \
-  if (cond) {                     \
-    throw err;                    \
-  }
+#ifdef CHIMA_INCLUDE_IOSTREAM
+#include <iostream>
 #endif
-#define CHIMA_FILL_ERR_OR_THROW(err_, res_) \
-  if (res_ != CHIMA_NO_ERROR) {             \
-    if (err_) {                             \
-      (*err_) = res_;                       \
-    } else {                                \
-      CHIMA_THROW(::chima::error(res_));    \
-    }                                       \
-  }
-
-#include <algorithm>
-#include <optional>
-#include <string>
-#include <utility>
-
-#if __cplusplus >= 202002L
-#include <span>
-#endif
-
-#if __cplusplus >= 202002L
-#define CHIMA_CPP20_CONSTEXPR constexpr
-#else
-#define CHIMA_CPP20_CONSTEXPR
-#endif
-
-#define CHIMA_DEFINE_DELETER(type_, obj_)                \
-  template<>                                             \
-  struct chima_deleter<type_> {                          \
-  public:                                                \
-    chima_deleter(chima_context chima) : _chima(chima) { \
-      CHIMA_ASSERT(_chima);                              \
-    }                                                    \
-                                                         \
-  public:                                                \
-    void operator()(type_& obj_) noexcept;               \
-                                                         \
-  private:                                               \
-    chima_context _chima;                                \
-  };                                                     \
-  inline void chima_deleter<type_>::operator()(type_& obj_) noexcept
 
 namespace chima {
 
-// Wrapper for `chima_return`. Thrown from constructors.
-class error : public std::exception {
+using Status = chima_Status;
+using Alloc = chima_Alloc;
+using Color4 = chima_Color4;
+using StreamFunc = chima_StreamFunc;
+using ImageDepth = chima_ImageDepth;
+using ImageFlags = chima_ImageFlags;
+using ImageFormat = chima_ImageFormat;
+using SheetFlags = chima_SheetFlags;
+using PackMethod = chima_PackMethod;
+using Sprite = chima_Sprite;
+using AnimEntry = chima_AnimEntry;
+using SpritesheetOpts = chima_SpritesheetOpts;
+
+using std::in_place_t;
+constexpr inline in_place_t in_place;
+
+struct unexpect_t {};
+
+constexpr inline unexpect_t unexpect;
+
+template<typename T>
+class ArrayView {
 public:
-  error() noexcept : _code{CHIMA_NO_ERROR} {}
+  using value_type = T;
+  using size_type = size_t;
+  using difference_type = ptrdiff_t;
+  using pointer = T*;
+  using const_pointer = const T*;
+  using reference = T&;
+  using const_reference = const T&;
+  using iterator = T*;
+  using const_iterator = const T*;
 
-  explicit error(chima_result res) noexcept : _code{res} {}
+  ArrayView() noexcept : _data(nullptr), _size(0) {}
+
+  ArrayView(T* data, size_t size) noexcept :
+      _data(data && size ? data : nullptr), _size(data && size ? size : 0) {}
 
 public:
-  const char* what() const noexcept override { return chima_error_string(_code); }
+  bool empty() const noexcept { return _size == 0; }
 
-  chima_result code() const noexcept { return _code; }
+  T* data() const noexcept { return _data; }
+
+  size_t size() const noexcept { return _size; }
+
+  T& operator[](size_t index) const noexcept {
+    CHIMA_ASSERT(index < _size && "Index out of range in ArrayView");
+    return _data[index];
+  }
+
+  T& at(size_t index) const {
+#ifdef __cpp_exceptions
+    if (index >= _size) {
+      throw std::out_of_range("ArrayView::at index out of range");
+    }
+#else
+    CHIMA_ASSERT(index < _size && "Index out of range in ArrayView");
+#endif
+    return _data[index];
+  }
+
+  T& front() const noexcept {
+    CHIMA_ASSERT(_size > 0 && "ArrayView::front called on empty view");
+    return _data[0];
+  }
+
+  T& back() const noexcept {
+    CHIMA_ASSERT(_size > 0 && "ArrayView::back called on empty view");
+    return _data[_size - 1];
+  }
+
+  T* begin() const noexcept { return _data; }
+
+  T* end() const noexcept { return _data + _size; }
+
+  const T* cbegin() const noexcept { return _data; }
+
+  const T* cend() const noexcept { return _data + _size; }
+
+private:
+  T* _data;
+  size_t _size;
+};
+
+class Error final : public std::exception {
+public:
+  Error() noexcept : _status(CHIMA_OK) {}
+
+  explicit Error(Status status) noexcept : _status(status) {}
 
 public:
-  explicit operator bool() const noexcept { return _code != CHIMA_NO_ERROR; }
+  const char* what() const noexcept override {
+    switch (_status) {
+      case CHIMA_OK:
+        return "OK";
+      case CHIMA_ERROR_INVALID_ARGUMENT:
+        return "Invalid argument";
+      case CHIMA_ERROR_OUT_OF_MEMORY:
+        return "Out of memory";
+      case CHIMA_ERROR_IO:
+        return "I/O error";
+      case CHIMA_ERROR_INVALID_SIGNATURE:
+        return "Invalid signature";
+      case CHIMA_ERROR_UNSUPPORTED:
+        return "Unsupported format";
+      case CHIMA_ERROR_CORRUPT_DATA:
+        return "Corrupt data";
+      default:
+        return "Unknown error";
+    }
+  }
 
-  error& operator=(chima_result res) noexcept {
-    _code = res;
+  Status code() const noexcept { return _status; }
+
+private:
+  Status _status;
+};
+
+template<typename T>
+class Expected final {
+private:
+  static_assert(!std::is_reference_v<T> && !std::is_void_v<T>, "T must be an object type");
+  static_assert(!std::is_const_v<T> && !std::is_volatile_v<T>, "T must not be CV qualified");
+
+public:
+  template<typename = std::enable_if_t<std::is_default_constructible_v<T>>>
+  Expected() noexcept(std::is_nothrow_default_constructible_v<T>) : _obj(), _status(CHIMA_OK) {}
+
+  template<typename... Args>
+  Expected(in_place_t, Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) :
+      _obj(std::forward<Args>(args)...), _status(CHIMA_OK) {}
+
+  Expected(const T& obj) noexcept(std::is_nothrow_copy_constructible_v<T>) :
+      _obj(obj), _status(CHIMA_OK) {}
+
+  Expected(T&& obj) noexcept(std::is_nothrow_move_constructible_v<T>) :
+      _obj(std::move(obj)), _status(CHIMA_OK) {}
+
+  Expected(unexpect_t, Status status) : _dummy(), _status(status) {
+    CHIMA_ASSERT(_status != CHIMA_OK);
+  }
+
+  Expected(const Error& err) : _dummy(), _status(err.code()) { CHIMA_ASSERT(_status != CHIMA_OK); }
+
+  Expected(Expected&& other) noexcept(std::is_nothrow_move_constructible_v<T>) :
+      _status(other.code()) {
+    if (other.has_value()) {
+      new (&_obj) T(std::move(*other));
+    }
+  }
+
+  Expected(const Expected& other) noexcept(std::is_nothrow_copy_constructible_v<T>) :
+      _status(other.code()) {
+    if (other.has_value()) {
+      new (&_obj) T(*other);
+    }
+  }
+
+  ~Expected() noexcept {
+    if (has_value()) {
+      _obj.~T();
+    }
+  }
+
+  Expected& operator=(const Expected& other) noexcept(std::is_nothrow_copy_constructible_v<T> &&
+                                                      std::is_nothrow_copy_assignable_v<T>) {
+    if (this == &other) {
+      return *this;
+    }
+    if (has_value() && other.has_value()) {
+      _obj = other._obj;
+    } else if (has_value() && !other.has_value()) {
+      _obj.~T();
+      _status = other._status;
+    } else if (!has_value() && other.has_value()) {
+      new (&_obj) T(other._obj);
+      _status = CHIMA_OK;
+    } else {
+      _status = other._status;
+    }
     return *this;
   }
 
+  Expected& operator=(Expected&& other) noexcept(std::is_nothrow_move_constructible_v<T> &&
+                                                 std::is_nothrow_move_assignable_v<T>) {
+    if (this == &other) {
+      return *this;
+    }
+    if (has_value() && other.has_value()) {
+      _obj = std::move(other._obj);
+    } else if (has_value() && !other.has_value()) {
+      _obj.~T();
+      _status = other._status;
+    } else if (!has_value() && other.has_value()) {
+      new (&_obj) T(std::move(other._obj));
+      _status = CHIMA_OK;
+    } else {
+      _status = other._status;
+    }
+    return *this;
+  }
+
+  Expected& operator=(const T& obj) noexcept(std::is_nothrow_copy_constructible_v<T> &&
+                                             std::is_nothrow_copy_assignable_v<T>) {
+    if (has_value()) {
+      _obj = obj;
+    } else {
+      new (&_obj) T(obj);
+      _status = CHIMA_OK;
+    }
+    return *this;
+  }
+
+  Expected& operator=(T&& obj) noexcept(std::is_nothrow_move_constructible_v<T> &&
+                                        std::is_nothrow_move_assignable_v<T>) {
+    if (has_value()) {
+      _obj = std::move(obj);
+    } else {
+      new (&_obj) T(std::move(obj));
+      _status = CHIMA_OK;
+    }
+    return *this;
+  }
+
+  Expected& operator=(const Error& err) noexcept {
+    if (has_value()) {
+      _obj.~T();
+    }
+    _status = err.code();
+    CHIMA_ASSERT(_status != CHIMA_OK);
+    return *this;
+  }
+
+public:
+  Status code() const noexcept { return _status; }
+
+  bool has_value() const noexcept { return _status == CHIMA_OK; }
+
+  bool has_error() const noexcept { return !has_value(); }
+
+  explicit operator bool() const noexcept { return has_value(); }
+
+  Error error() const noexcept { return Error(_status); }
+
+public:
+  T& operator*() & noexcept {
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+    return _obj;
+  }
+
+  const T& operator*() const& noexcept {
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+    return _obj;
+  }
+
+  T&& operator*() && noexcept {
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+    return std::move(_obj);
+  }
+
+  const T&& operator*() const&& noexcept {
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+    return std::move(_obj);
+  }
+
+  T* operator->() noexcept {
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+    return &_obj;
+  }
+
+  const T* operator->() const noexcept {
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+    return &_obj;
+  }
+
+  T& value() & {
+#ifdef __cpp_exceptions
+    if (!has_value()) {
+      throw Error(_status);
+    }
+#else
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+#endif
+    return _obj;
+  }
+
+  const T& value() const& {
+#ifdef __cpp_exceptions
+    if (!has_value()) {
+      throw Error(_status);
+    }
+#else
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+#endif
+    return _obj;
+  }
+
+  T&& value() && {
+#ifdef __cpp_exceptions
+    if (!has_value()) {
+      throw Error(_status);
+    }
+#else
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+#endif
+    return std::move(_obj);
+  }
+
+  const T&& value() const&& {
+#ifdef __cpp_exceptions
+    if (!has_value()) {
+      throw Error(_status);
+    }
+#else
+    CHIMA_ASSERT(has_value() && "Valueless Expected");
+#endif
+    return std::move(_obj);
+  }
+
+  template<typename U>
+  T value_or(U&& def) const& {
+    return has_value() ? **this : static_cast<T>(std::forward<U>(def));
+  }
+
+  template<typename U>
+  T value_or(U&& def) && {
+    return has_value() ? std::move(**this) : static_cast<T>(std::forward<U>(def));
+  }
+
+public:
+  template<typename F>
+  auto and_then(F&& f) & -> decltype(std::forward<F>(f)(std::declval<T&>())) {
+    using Ret = decltype(std::forward<F>(f)(std::declval<T&>()));
+    if (has_value()) {
+      return std::forward<F>(f)(**this);
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto and_then(F&& f) && -> decltype(std::forward<F>(f)(std::declval<T&&>())) {
+    using Ret = decltype(std::forward<F>(f)(std::declval<T&&>()));
+    if (has_value()) {
+      return std::forward<F>(f)(std::move(**this));
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto and_then(F&& f) const& -> decltype(std::forward<F>(f)(std::declval<const T&>())) {
+    using Ret = decltype(std::forward<F>(f)(std::declval<const T&>()));
+    if (has_value()) {
+      return std::forward<F>(f)(**this);
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto and_then(F&& f) const&& -> decltype(std::forward<F>(f)(std::declval<const T&&>())) {
+    using Ret = decltype(std::forward<F>(f)(std::declval<const T&&>()));
+    if (has_value()) {
+      return std::forward<F>(f)(std::move(**this));
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto transform(
+    F&& f) & -> Expected<std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<T&>()))>> {
+    using RetVal = std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<T&>()))>;
+    using Ret = Expected<RetVal>;
+    if (has_value()) {
+      return Ret(in_place, std::forward<F>(f)(**this));
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto transform(
+    F&& f) && -> Expected<std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<T&&>()))>> {
+    using RetVal = std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<T&&>()))>;
+    using Ret = Expected<RetVal>;
+    if (has_value()) {
+      return Ret(in_place, std::forward<F>(f)(std::move(**this)));
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto transform(F&& f)
+    const& -> Expected<std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<const T&>()))>> {
+    using RetVal = std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<const T&>()))>;
+    using Ret = Expected<RetVal>;
+    if (has_value()) {
+      return Ret(in_place, std::forward<F>(f)(**this));
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto transform(F&& f) const&& -> Expected<
+    std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<const T&&>()))>> {
+    using RetVal = std::remove_cv_t<decltype(std::forward<F>(f)(std::declval<const T&&>()))>;
+    using Ret = Expected<RetVal>;
+    if (has_value()) {
+      return Ret(in_place, std::forward<F>(f)(std::move(**this)));
+    } else {
+      return Ret(unexpect, _status);
+    }
+  }
+
+  template<typename F>
+  auto or_else(F&& f) & {
+    using Ret = decltype(_invoke_error_fn(std::forward<F>(f), _status));
+    if constexpr (std::is_void_v<Ret>) {
+      if (!has_value()) {
+        _invoke_error_fn(std::forward<F>(f), _status);
+      }
+      return *this;
+    } else if constexpr (std::is_same_v<std::decay_t<Ret>, Expected<T>>) {
+      if (has_value()) {
+        return *this;
+      } else {
+        return _invoke_error_fn(std::forward<F>(f), _status);
+      }
+    } else {
+      if (has_value()) {
+        return Expected<T>(in_place, **this);
+      } else {
+        return Expected<T>(in_place, _invoke_error_fn(std::forward<F>(f), _status));
+      }
+    }
+  }
+
+  template<typename F>
+  auto or_else(F&& f) && {
+    using Ret = decltype(_invoke_error_fn(std::forward<F>(f), _status));
+    if constexpr (std::is_void_v<Ret>) {
+      if (!has_value()) {
+        _invoke_error_fn(std::forward<F>(f), _status);
+      }
+      return std::move(*this);
+    } else if constexpr (std::is_same_v<std::decay_t<Ret>, Expected<T>>) {
+      if (has_value()) {
+        return std::move(*this);
+      } else {
+        return _invoke_error_fn(std::forward<F>(f), _status);
+      }
+    } else {
+      if (has_value()) {
+        return Expected<T>(in_place, std::move(**this));
+      } else {
+        return Expected<T>(in_place, _invoke_error_fn(std::forward<F>(f), _status));
+      }
+    }
+  }
+
+  template<typename F>
+  auto or_else(F&& f) const& {
+    using Ret = decltype(_invoke_error_fn(std::forward<F>(f), _status));
+    if constexpr (std::is_void_v<Ret>) {
+      if (!has_value()) {
+        _invoke_error_fn(std::forward<F>(f), _status);
+      }
+      return *this;
+    } else if constexpr (std::is_same_v<std::decay_t<Ret>, Expected<T>>) {
+      if (has_value()) {
+        return *this;
+      } else {
+        return _invoke_error_fn(std::forward<F>(f), _status);
+      }
+    } else {
+      if (has_value()) {
+        return Expected<T>(in_place, **this);
+      } else {
+        return Expected<T>(in_place, _invoke_error_fn(std::forward<F>(f), _status));
+      }
+    }
+  }
+
+  template<typename F>
+  auto or_else(F&& f) const&& {
+    using Ret = decltype(_invoke_error_fn(std::forward<F>(f), _status));
+    if constexpr (std::is_void_v<Ret>) {
+      if (!has_value()) {
+        _invoke_error_fn(std::forward<F>(f), _status);
+      }
+      return std::move(*this);
+    } else if constexpr (std::is_same_v<std::decay_t<Ret>, Expected<T>>) {
+      if (has_value()) {
+        return std::move(*this);
+      } else {
+        return _invoke_error_fn(std::forward<F>(f), _status);
+      }
+    } else {
+      if (has_value()) {
+        return Expected<T>(in_place, std::move(**this));
+      } else {
+        return Expected<T>(in_place, _invoke_error_fn(std::forward<F>(f), _status));
+      }
+    }
+  }
+
 private:
-  chima_result _code;
+  template<typename F>
+  static decltype(auto) _invoke_error_fn(F&& f, Status status) {
+    if constexpr (std::is_invocable_v<F, Status>) {
+      return std::forward<F>(f)(status);
+    } else if constexpr (std::is_invocable_v<F, Error>) {
+      return std::forward<F>(f)(Error(status));
+    } else if constexpr (std::is_invocable_v<F, const Error&>) {
+      const Error err(status);
+      return std::forward<F>(f)(err);
+    } else {
+      return std::forward<F>(f)();
+    }
+  }
+
+private:
+  union {
+    char _dummy;
+    T _obj;
+  };
+
+  Status _status;
 };
 
-// Wrapper for `chima_color`
-struct color : public chima_color {
-  color() noexcept : chima_color() {}
+namespace detail {
 
-  color(chima_f32 r, chima_f32 g, chima_f32 b, chima_f32 a = 1.f) noexcept :
-      chima_color{std::clamp(r, 0.f, 1.f), std::clamp(g, 0.f, 1.f), std::clamp(b, 0.f, 1.f),
-                  std::clamp(a, 0.f, 1.f)} {}
-};
-
-// Wrapper for `chima_extent2d`
-struct extent2d : public chima_extent2d {
-  extent2d() noexcept : chima_extent2d() {}
-
-  extent2d(chima_u32 width, chima_u32 height) noexcept : chima_extent2d{width, height} {}
-};
-
-// Wrapper for `chima_rect`
-struct rect : public chima_rect {
-  rect() noexcept : chima_rect() {}
-
-  rect(chima_u32 x, chima_u32 y, chima_u32 width, chima_u32 height) noexcept :
-      chima_rect{x, y, width, height} {}
-};
-
-// Load a `chima_string` inside a `std::string_view`
-constexpr inline std::string_view to_string_view(const chima_string& str) {
-  return {&str.data[0], static_cast<chima_size>(str.len)};
-}
-
-// Load a `chima_string` inside a `std::string`
-CHIMA_CPP20_CONSTEXPR inline std::string to_string(const chima_string& str) {
-  return {&str.data[0], static_cast<chima_size>(str.len)};
-}
-
-// Load a `std::string_view` inside a `chima_string_view`
-constexpr inline chima_string_view from_string_view(std::string_view sv) {
-  return {sv.data(), sv.size()};
-}
-
-#if __cplusplus >= 202002L
-// Load a `chima_string` inside a `std::span`
-constexpr inline std::span<const char> to_span(const chima_string& str) {
-  return std::span<const char>{&str.data[0], static_cast<chima_size>(str.len)};
+#ifdef CHIMA_INCLUDE_IOSTREAM
+inline StreamFunc make_istream_wrapper() {
+  StreamFunc func;
+  func.read = +[](void* buff, size_t sz, size_t nmemb, void* src) noexcept -> size_t {
+    auto& str = *static_cast<std::istream*>(src);
+    try {
+      if (sz == 0 || nmemb == 0) {
+        return 0;
+      }
+      str.read(static_cast<char*>(buff), static_cast<std::streamsize>(sz * nmemb));
+      return static_cast<size_t>(str.gcount() / sz);
+    } catch (...) {
+      return 0;
+    }
+  };
+  func.seek = +[](void* src, long offset, int origin) noexcept -> int {
+    auto& str = *static_cast<std::istream*>(src);
+    try {
+      std::ios_base::seekdir dir;
+      switch (origin) {
+        case CHIMA_SEEK_SET:
+          dir = std::ios_base::beg;
+          break;
+        case CHIMA_SEEK_CUR:
+          dir = std::ios_base::cur;
+          break;
+        case CHIMA_SEEK_END:
+          dir = std::ios_base::end;
+          break;
+        default:
+          return -1;
+      }
+      str.clear();
+      str.seekg(offset, dir);
+      return str.fail() ? -1 : 0;
+    } catch (...) {
+      return -1;
+    }
+  };
+  func.tell = +[](void* src) noexcept -> long {
+    auto& str = *static_cast<std::istream*>(src);
+    try {
+      return static_cast<long>(str.tellg());
+    } catch (...) {
+      return -1;
+    }
+  };
+  func.eof = +[](void* src) noexcept -> int {
+    auto& str = *static_cast<std::istream*>(src);
+    try {
+      return str.eof() ? 1 : 0;
+    } catch (...) {
+      return 1;
+    }
+  };
+  return func;
 }
 #endif
 
-namespace impl {
+} // namespace detail
 
-template<typename Derived>
-class context_base {
-protected:
-  explicit context_base(chima_context chima) : _chima{chima} {
-    CHIMA_THROW_IF(_is_empty(_chima), ::chima::error(CHIMA_INVALID_VALUE));
+class Image {
+public:
+  static Expected<Image> make_blank(uint32_t width, uint32_t height, ImageDepth depth,
+                                    const Color4* color = nullptr) noexcept {
+    auto image = chima_blank_image(width, height, depth, color);
+    if (auto res = CHIMA_CHECK(image); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, image};
   }
 
-  explicit context_base(const chima_alloc* alloc) {
-    const auto ret = chima_create_context(&_chima, alloc);
-    CHIMA_THROW_IF(ret != CHIMA_NO_ERROR, ::chima::error(ret));
+  static Expected<Image> load(std::string_view path, ImageDepth depth,
+                              uint32_t flags = 0) noexcept {
+    auto image = chima_load_image_filen(path.data(), path.size(), depth, flags);
+    if (auto res = CHIMA_CHECK(image); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, image};
   }
 
-protected:
-  static std::optional<Derived> create(const chima_alloc* alloc = nullptr,
-                                       ::chima::error* err = nullptr) noexcept {
-    chima_context chima;
-    const auto ret = chima_create_context(&chima, alloc);
-    if (ret != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = ret;
-      }
+  static Expected<Image> load(const void* data, size_t size, ImageDepth depth,
+                              uint32_t flags = 0) noexcept {
+    auto image = chima_load_image_memory(data, size, depth, flags);
+    if (auto res = CHIMA_CHECK(image); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, image};
+  }
+
+  static Expected<Image> load(const StreamFunc& func, void* src, ImageDepth depth,
+                              uint32_t flags = 0) noexcept {
+    auto image = chima_load_image_stream(&func, src, depth, flags);
+    if (auto res = CHIMA_CHECK(image); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, image};
+  }
+
+#ifdef CHIMA_INCLUDE_IOSTREAM
+  static Expected<Image> load(std::istream& str, ImageDepth depth, uint32_t flags = 0) {
+    const auto funcs = detail::make_istream_wrapper();
+    return load(funcs, &str, depth, flags);
+  }
+#endif
+
+public:
+  Image() noexcept : _image(nullptr) {}
+
+  explicit Image(chima_Image image) noexcept : _image(image) {}
+
+  explicit Image(uint32_t width, uint32_t height, ImageDepth depth,
+                 const Color4* color = nullptr) :
+      Image(make_blank(width, height, depth, color).value()) {}
+
+  explicit Image(std::string_view path, ImageDepth depth, uint32_t flags = 0) :
+      Image(load(path, depth, flags).value()) {}
+
+  explicit Image(const void* data, size_t size, ImageDepth depth, uint32_t flags = 0) :
+      Image(load(data, size, depth, flags).value()) {}
+
+  explicit Image(const StreamFunc& func, void* src, ImageDepth depth, uint32_t flags = 0) :
+      Image(load(func, src, depth, flags).value()) {}
+
+#ifdef CHIMA_INCLUDE_IOSTREAM
+  explicit Image(std::istream& str, ImageDepth depth, uint32_t flags = 0) :
+      Image(load(str, depth, flags).value()) {}
+#endif
+
+public:
+  ~Image() noexcept { chima_destroy_image(_image); }
+
+  Image(const Image&) = delete;
+  Image& operator=(const Image&) = delete;
+
+  Image(Image&& other) noexcept : _image(std::exchange(other._image, nullptr)) {}
+
+  Image& operator=(Image&& other) noexcept {
+    if (&other != this) {
+      chima_destroy_image(_image);
+      _image = std::exchange(other._image, nullptr);
+    }
+    return *this;
+  }
+
+public:
+  uint32_t width() const noexcept { return chima_image_width(_image); }
+
+  uint32_t height() const noexcept { return chima_image_height(_image); }
+
+  uint8_t channels() const noexcept { return chima_image_channels(_image); }
+
+  ImageDepth depth() const noexcept { return chima_image_depth(_image); }
+
+  void* data() const noexcept { return chima_image_data(_image); }
+
+  uint8_t* data_u8() const noexcept {
+    return depth() == CHIMA_DEPTH_8U ? static_cast<uint8_t*>(data()) : nullptr;
+  }
+
+  uint16_t* data_u16() const noexcept {
+    return depth() == CHIMA_DEPTH_16U ? static_cast<uint16_t*>(data()) : nullptr;
+  }
+
+  float* data_f32() const noexcept {
+    return depth() == CHIMA_DEPTH_32F ? static_cast<float*>(data()) : nullptr;
+  }
+
+  chima_Image handle() const noexcept { return _image; }
+
+  chima_Image release() noexcept { return std::exchange(_image, nullptr); }
+
+  explicit operator bool() const noexcept { return _image != nullptr; }
+
+private:
+  chima_Image _image;
+};
+
+class ImageAnim {
+public:
+  static Expected<ImageAnim> load(std::string_view path, ImageDepth depth = CHIMA_DEPTH_8U,
+                                  uint32_t flags = 0) noexcept {
+    auto anim = chima_load_anim_filen(path.data(), path.size(), depth, flags);
+    if (auto res = CHIMA_CHECK(anim); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, anim};
+  }
+
+  static Expected<ImageAnim> load(const void* data, size_t size, ImageDepth depth,
+                                  uint32_t flags = 0) noexcept {
+    auto anim = chima_load_anim_memory(data, size, depth, flags);
+    if (auto res = CHIMA_CHECK(anim); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, anim};
+  }
+
+  static Expected<ImageAnim> load(const StreamFunc& func, void* src,
+                                  ImageDepth depth = CHIMA_DEPTH_8U, uint32_t flags = 0) noexcept {
+    auto anim = chima_load_anim_stream(&func, src, depth, flags);
+    if (auto res = CHIMA_CHECK(anim); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, anim};
+  }
+
+#ifdef CHIMA_INCLUDE_IOSTREAM
+  static Expected<ImageAnim> load(std::istream& str, ImageDepth depth = CHIMA_DEPTH_8U,
+                                  uint32_t flags = 0) {
+    const auto funcs = detail::make_istream_wrapper();
+    return load(funcs, &str, depth, flags);
+  }
+#endif
+
+public:
+  ImageAnim() noexcept : _anim(nullptr) {}
+
+  explicit ImageAnim(chima_ImageAnim anim) noexcept : _anim(anim) {}
+
+  explicit ImageAnim(std::string_view path, ImageDepth depth = CHIMA_DEPTH_8U,
+                     uint32_t flags = 0) : ImageAnim(load(path, depth, flags).value()) {}
+
+  explicit ImageAnim(const void* data, size_t size, ImageDepth depth, uint32_t flags = 0) :
+      ImageAnim(load(data, size, depth, flags).value()) {}
+
+  explicit ImageAnim(const StreamFunc& func, void* src, ImageDepth depth = CHIMA_DEPTH_8U,
+                     uint32_t flags = 0) : ImageAnim(load(func, src, depth, flags).value()) {}
+
+#ifdef CHIMA_INCLUDE_IOSTREAM
+  explicit ImageAnim(std::istream& str, ImageDepth depth = CHIMA_DEPTH_8U, uint32_t flags = 0) :
+      ImageAnim(load(str, depth, flags).value()) {}
+#endif
+
+public:
+  ~ImageAnim() noexcept { chima_destroy_anim(_anim); }
+
+  ImageAnim(const ImageAnim&) = delete;
+  ImageAnim& operator=(const ImageAnim&) = delete;
+
+  ImageAnim(ImageAnim&& other) noexcept : _anim(std::exchange(other._anim, nullptr)) {}
+
+  ImageAnim& operator=(ImageAnim&& other) noexcept {
+    if (&other != this) {
+      chima_destroy_anim(_anim);
+      _anim = std::exchange(other._anim, nullptr);
+    }
+    return *this;
+  }
+
+public:
+  ArrayView<const AnimEntry> entries() const noexcept {
+    if (!_anim) {
       return {};
     }
-    return std::optional<Derived>{std::in_place, chima};
-  }
-
-public:
-  Derived& set_flip_y(chima_bool flag) const {
-    CHIMA_ASSERT(!_is_empty(_chima));
-    chima_set_flip_y(_chima, flag);
-  }
-
-  Derived& set_atlas_factor(chima_f32 fac) const {
-    CHIMA_ASSERT(!_is_empty(_chima));
-    chima_set_atlas_factor(_chima, fac);
-  }
-
-  Derived& set_atlas_initial(chima_u32 extent) const {
-    CHIMA_ASSERT(!_is_empty(_chima));
-    chima_set_atlas_initial(_chima, extent);
-  }
-
-public:
-  chima_context get() const {
-    CHIMA_ASSERT(!_is_empty(_chima));
-    return _chima;
-  }
-
-public:
-  operator chima_context() const { return get(); }
-
-protected:
-  static bool _is_empty(const chima_context& chima) noexcept { return chima == nullptr; }
-
-  static void _destroy(chima_context& chima) noexcept { chima_destroy_context(chima); }
-
-  void _reset() noexcept { _chima = nullptr; }
-
-protected:
-  chima_context _chima;
-};
-
-} // namespace impl
-
-// Deleter for chimatools' objects. Called from `chima::scoped_resource`.
-// NOT meant to be used for pointers (does not call `delete` operator).
-template<typename T>
-struct chima_deleter;
-
-// RAII wrapper for chimatools' objects..
-template<typename T>
-class scoped_resource : private chima_deleter<T> {
-public:
-  scoped_resource(chima_context chima, T& obj) noexcept : chima_deleter<T>(chima), _obj(&obj) {}
-
-  scoped_resource(scoped_resource&& other) noexcept :
-      chima_deleter<T>(static_cast<chima_deleter<T>&&>(other)), _obj(other._obj) {
-    other._obj = nullptr;
-  }
-
-  scoped_resource(const scoped_resource&) = delete;
-
-  ~scoped_resource() noexcept { destroy(); }
-
-public:
-  void rebind(T& obj) noexcept { _obj = &obj; }
-
-  void disengage() noexcept { _obj = nullptr; }
-
-  void destroy() noexcept {
-    if (_obj) {
-      auto& self = static_cast<chima_deleter<T>&>(*this);
-      self(*_obj);
-      disengage();
+    const AnimEntry* ptr = nullptr;
+    size_t count = 0;
+    if (chima_anim_data(_anim, &ptr, &count) != CHIMA_OK || !ptr) {
+      return {};
     }
+    return {ptr, count};
   }
 
-public:
-  scoped_resource& operator=(scoped_resource&& other) noexcept {
-    destroy();
+  chima_ImageAnim handle() const noexcept { return _anim; }
 
-    _obj = other._obj;
+  chima_ImageAnim release() noexcept { return std::exchange(_anim, nullptr); }
 
-    other._obj = nullptr;
-
-    return *this;
-  }
-
-  scoped_resource& operator=(const scoped_resource&) = delete;
+  explicit operator bool() const noexcept { return _anim != nullptr; }
 
 private:
-  T* _obj;
+  chima_ImageAnim _anim;
 };
 
-CHIMA_DEFINE_DELETER(chima_image, image) {
-  chima_destroy_image(_chima, &image);
-}
+using Anim = ImageAnim;
 
-CHIMA_DEFINE_DELETER(chima_image_anim, anim) {
-  chima_destroy_image_anim(_chima, &anim);
-}
-
-CHIMA_DEFINE_DELETER(chima_spritesheet, sheet) {
-  chima_destroy_spritesheet(_chima, &sheet);
-}
-
-CHIMA_DEFINE_DELETER(chima_sheet_data, data) {
-  chima_destroy_sheet_data(data);
-}
-
-// Non owning `chima_context`
-class context_view : public impl::context_base<context_view> {
-private:
-  using base_t = impl::context_base<context_view>;
+class AtlasBuff {
+public:
+  static Expected<AtlasBuff> create() noexcept {
+    auto atlas = chima_create_atlas_buff();
+    if (auto res = CHIMA_CHECK(atlas); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, atlas};
+  }
 
 public:
-  context_view(chima_context chima) : base_t{chima} {}
+  AtlasBuff() : AtlasBuff(create().value()) {}
+
+  explicit AtlasBuff(chima_AtlasBuff atlas) noexcept : _atlas(atlas) {}
+
+public:
+  ~AtlasBuff() noexcept { chima_destroy_atlas_buff(_atlas); }
+
+  AtlasBuff(const AtlasBuff&) = delete;
+  AtlasBuff& operator=(const AtlasBuff&) = delete;
+
+  AtlasBuff(AtlasBuff&& other) noexcept : _atlas(std::exchange(other._atlas, nullptr)) {}
+
+  AtlasBuff& operator=(AtlasBuff&& other) noexcept {
+    if (&other != this) {
+      chima_destroy_atlas_buff(_atlas);
+      _atlas = std::exchange(other._atlas, nullptr);
+    }
+    return *this;
+  }
+
+public:
+  void clear() noexcept { chima_atlas_clear(_atlas); }
+
+  Status append(const Image& image, uint32_t frametime = 0, std::string_view name = {}) noexcept {
+    if (name.empty()) {
+      return chima_atlas_append(_atlas, image.handle(), frametime, nullptr);
+    }
+    return chima_atlas_appendn(_atlas, image.handle(), frametime, name.data(), name.size());
+  }
+
+  Status append(const void* data, uint32_t width, uint32_t height, ImageDepth depth,
+                uint32_t frametime = 0, std::string_view name = {}) noexcept {
+    if (name.empty()) {
+      return chima_atlas_append_data(_atlas, data, width, height, depth, frametime, nullptr);
+    }
+    return chima_atlas_append_datan(_atlas, data, width, height, depth, frametime, name.data(),
+                                    name.size());
+  }
+
+  Status append(const ImageAnim& anim, std::string_view basename = {}) noexcept {
+    if (basename.empty()) {
+      return chima_atlas_append_anim(_atlas, anim.handle(), nullptr);
+    }
+    return chima_atlas_append_animn(_atlas, anim.handle(), basename.data(), basename.size());
+  }
+
+  chima_AtlasBuff handle() const noexcept { return _atlas; }
+
+  chima_AtlasBuff release() noexcept { return std::exchange(_atlas, nullptr); }
+
+  explicit operator bool() const noexcept { return _atlas != nullptr; }
+
+private:
+  chima_AtlasBuff _atlas;
 };
 
-// Owning `chima_context` RAII wrapper.
-class context : public impl::context_base<context> {
-private:
-  using base_t = impl::context_base<context>;
-
+class Spritesheet {
 public:
-  explicit context(chima_context chima) : base_t{chima} {}
-
-  explicit context(const chima_alloc* alloc = nullptr) : base_t{alloc} {}
-
-  using base_t::create;
-
-  ~context() noexcept {
-    if (!_is_empty(_chima)) {
-      _destroy(_chima);
+  static Expected<Spritesheet> create(const AtlasBuff& atlas, ImageDepth depth,
+                                      const SpritesheetOpts* opts = nullptr) noexcept {
+    auto sheet = chima_create_sheet(atlas.handle(), depth, opts);
+    if (auto res = CHIMA_CHECK(sheet); res != CHIMA_OK) {
+      return {unexpect, res};
     }
+    return {in_place, sheet};
   }
 
-  context(context&& other) noexcept : base_t{std::move(other._chima)} { other._reset(); }
+  static Expected<Spritesheet> load(std::string_view path) noexcept {
+    auto sheet = chima_load_sheet_filen(path.data(), path.size());
+    if (auto res = CHIMA_CHECK(sheet); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, sheet};
+  }
 
-  context(const context& other) noexcept = delete;
+  static Expected<Spritesheet> load(const void* data, size_t size) noexcept {
+    auto sheet = chima_load_sheet_memory(data, size);
+    if (auto res = CHIMA_CHECK(sheet); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, sheet};
+  }
+
+  static Expected<Spritesheet> load(const StreamFunc& func, void* src) noexcept {
+    auto sheet = chima_load_sheet_stream(&func, src);
+    if (auto res = CHIMA_CHECK(sheet); res != CHIMA_OK) {
+      return {unexpect, res};
+    }
+    return {in_place, sheet};
+  }
+
+#ifdef CHIMA_INCLUDE_IOSTREAM
+  static Expected<Spritesheet> load(std::istream& str) {
+    const auto funcs = detail::make_istream_wrapper();
+    return load(funcs, &str);
+  }
+#endif
 
 public:
-  context& operator=(context&& other) noexcept {
-    if (!_is_empty(_chima)) {
-      _destroy(_chima);
+  Spritesheet() noexcept : _sheet(nullptr) {}
+
+  explicit Spritesheet(chima_Spritesheet sheet) noexcept : _sheet(sheet) {}
+
+  explicit Spritesheet(const AtlasBuff& atlas, ImageDepth depth,
+                       const SpritesheetOpts* opts = nullptr) :
+      Spritesheet(create(atlas, depth, opts).value()) {}
+
+  explicit Spritesheet(std::string_view path) : Spritesheet(load(path).value()) {}
+
+  explicit Spritesheet(const void* data, size_t size) : Spritesheet(load(data, size).value()) {}
+
+  explicit Spritesheet(const StreamFunc& func, void* src) : Spritesheet(load(func, src).value()) {}
+
+#ifdef CHIMA_INCLUDE_IOSTREAM
+  explicit Spritesheet(std::istream& str) : Spritesheet(load(str).value()) {}
+#endif
+
+public:
+  ~Spritesheet() noexcept { chima_destroy_sheet(_sheet); }
+
+  Spritesheet(const Spritesheet&) = delete;
+  Spritesheet& operator=(const Spritesheet&) = delete;
+
+  Spritesheet(Spritesheet&& other) noexcept : _sheet(std::exchange(other._sheet, nullptr)) {}
+
+  Spritesheet& operator=(Spritesheet&& other) noexcept {
+    if (&other != this) {
+      chima_destroy_sheet(_sheet);
+      _sheet = std::exchange(other._sheet, nullptr);
     }
-
-    _chima = std::move(other._chima);
-
-    other._reset();
-
     return *this;
   }
 
-  context& operator=(const context& other) noexcept = delete;
-
-  operator context_view() const { return {_chima}; }
-
 public:
-  [[nodiscard]] chima_context release() {
-    chima_context ret = _chima;
-    _reset();
-    return ret;
+  Status write(std::string_view path, ImageFormat format = CHIMA_IMAGE_FORMAT_PNG) const noexcept {
+    return chima_write_sheet_filen(_sheet, format, path.data(), path.size());
   }
+
+  uint32_t width() const noexcept { return chima_sheet_width(_sheet); }
+
+  uint32_t height() const noexcept { return chima_sheet_height(_sheet); }
+
+  uint8_t channels() const noexcept { return chima_sheet_channels(_sheet); }
+
+  void* data() const noexcept { return chima_sheet_data(_sheet); }
+
+  ArrayView<const Sprite> sprites() const noexcept {
+    if (!_sheet) {
+      return {};
+    }
+    const Sprite* ptr = nullptr;
+    size_t count = 0;
+    if (chima_sheet_sprites(_sheet, &ptr, &count) != CHIMA_OK || !ptr) {
+      return {};
+    }
+    return {ptr, count};
+  }
+
+  chima_Spritesheet handle() const noexcept { return _sheet; }
+
+  chima_Spritesheet release() noexcept { return std::exchange(_sheet, nullptr); }
+
+  explicit operator bool() const noexcept { return _sheet != nullptr; }
+
+private:
+  chima_Spritesheet _sheet;
 };
 
-constexpr inline chima_size image_bytes(const chima_image& img) noexcept {
-  constexpr chima_size sizes[] = {
-    sizeof(chima_u8),
-    sizeof(chima_u16),
-    sizeof(chima_f32),
-  };
-  return img.depth > CHIMA_DEPTH_32F
-         ? 0
-         : img.extent.width * img.extent.height * img.channels * sizes[img.depth];
-}
-
-class image : private ::chima_image {
-private:
-  struct create_t {};
-
-public:
-  using deleter_type = ::chima::chima_deleter<::chima::image>;
-
-public:
-  image(create_t, chima_image&& image) noexcept : chima_image(image) {}
-
-  explicit image(chima_image img) : chima_image(img) {
-    CHIMA_ASSERT(img.data != nullptr);
-    CHIMA_ASSERT(img.channels > 0 && img.channels <= 4);
-    CHIMA_ASSERT(::chima::image_bytes(img) > 0);
-  }
-
-  image(chima_context chima, chima_image_depth depth, const char* path) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_image(chima, &get(), depth, path);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-  explicit image(chima_context chima, chima_image_depth depth, FILE* file) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_image_file(chima, &get(), depth, file);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-  image(chima_context chima, chima_image_depth depth, const chima_u8* buff, chima_size size) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_image_mem(chima, &get(), depth, buff, size);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-#if __cplusplus >= 202002L
-  explicit image(chima_context chima, chima_image_depth depth, std::span<const chima_u8> data) :
-      image(chima, depth, data.data(), data.size()) {}
-#endif
-
-  image(chima_context chima, chima_u32 width, chima_u32 height, chima_u32 channels,
-        chima_image_depth depth, const chima_color& color) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_gen_blank_image(chima, &get(), width, height, channels, depth, color);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-  image(chima_context chima, chima_extent2d extent, chima_u32 channels, chima_image_depth depth,
-        const chima_color& color) :
-      image(chima, extent.width, extent.height, channels, depth, color) {}
-
-public:
-  static std::optional<::chima::image> load(chima_context chima, chima_image_depth depth,
-                                            const char* path,
-                                            ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_image image;
-    const auto res = chima_load_image(chima, &image, depth, path);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::image>{std::in_place, create_t{}, std::move(image)};
-  }
-
-  static std::optional<::chima::image> load_from_file(chima_context chima, chima_image_depth depth,
-                                                      FILE* file,
-                                                      ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_image image;
-    const auto res = chima_load_image_file(chima, &image, depth, file);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::image>{std::in_place, create_t{}, std::move(image)};
-  }
-
-  static std::optional<::chima::image> load_from_mem(chima_context chima, chima_image_depth depth,
-                                                     const chima_u8* data, chima_size len,
-                                                     ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_image image;
-    const auto res = chima_load_image_mem(chima, &image, depth, data, len);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::image>{std::in_place, create_t{}, std::move(image)};
-  }
-
-#if __cplusplus >= 202002L
-  static std::optional<::chima::image> load_from_mem(chima_context chima, chima_image_depth depth,
-                                                     std::span<const chima_u8> data,
-                                                     ::chima::error* err = nullptr) noexcept {
-    return ::chima::image::load_from_mem(chima, depth, data.data(), data.size(), err);
-  }
-#endif
-
-  static std::optional<::chima::image> make_blank(chima_context chima, chima_u32 width,
-                                                  chima_u32 height, chima_u32 channels,
-                                                  chima_image_depth depth,
-                                                  const chima_color& color,
-                                                  ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_image image;
-    const auto res = chima_gen_blank_image(chima, &image, width, height, channels, depth, color);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::image>{std::in_place, create_t{}, std::move(image)};
-  }
-
-  static std::optional<::chima::image> make_blank(chima_context chima, chima_extent2d extent,
-                                                  chima_u32 channels, chima_image_depth depth,
-                                                  const chima_color& color,
-                                                  ::chima::error* err = nullptr) noexcept {
-    return ::chima::image::make_blank(chima, extent.width, extent.height, channels, depth, color,
-                                      err);
-  }
-
-public:
-  static void destroy(chima_context chima, ::chima::image& image) noexcept {
-    chima_destroy_image(chima, &image.get());
-  }
-
-public:
-  const chima_image& get() const noexcept { return static_cast<const chima_image&>(*this); }
-
-  chima_image& get() noexcept { return const_cast<chima_image&>(std::as_const(*this).get()); }
-
-public:
-  const void* data() const noexcept { return get().data; }
-
-  void* data() noexcept { return get().data; }
-
-  chima_size size_bytes() const noexcept { return ::chima::image_bytes(get()); }
-
-  chima_extent2d extent() const noexcept { return get().extent; }
-
-  chima_image_depth depth() const noexcept { return get().depth; }
-
-  chima_u32 channels() const noexcept { return get().channels; }
-
-public:
-  void write(chima_context chima, chima_image_format format, const char* path,
-             ::chima::error* err = nullptr) const {
-    const auto res = chima_write_image(chima, &get(), format, path);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-  }
-
-  void composite(const chima_image& src, chima_u32 xpos, chima_u32 ypos,
-                 ::chima::error* err = nullptr) {
-    const auto res = chima_composite_image(&get(), &src, xpos, ypos);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-  }
-
-  void composite(const image& src, chima_u32 xpos, chima_u32 ypos, ::chima::error* err = nullptr) {
-    const auto res = chima_composite_image(&get(), &src.get(), xpos, ypos);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-  }
-};
-
-CHIMA_DEFINE_DELETER(::chima::image, image) {
-  ::chima::image::destroy(_chima, image);
-}
-
-class image_anim : private ::chima_image_anim {
-private:
-  struct create_t {};
-
-public:
-  using deleter_type = ::chima::chima_deleter<image_anim>;
-
-public:
-  image_anim(create_t, chima_image_anim&& anim) noexcept : chima_image_anim(anim) {}
-
-  explicit image_anim(chima_image_anim anim) : chima_image_anim(anim) {
-    CHIMA_ASSERT(anim.image_count > 0);
-    CHIMA_ASSERT(anim.frametimes != nullptr);
-    CHIMA_ASSERT(anim.image_count > 0);
-  }
-
-  image_anim(chima_context chima, const char* path) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_image_anim(chima, &get(), path);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-  explicit image_anim(chima_context chima, FILE* file) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_image_anim_file(chima, &get(), file);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-public:
-  static std::optional<::chima::image_anim> load(chima_context chima, const char* path,
-                                                 ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_image_anim anim;
-    const auto res = chima_load_image_anim(chima, &anim, path);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::image_anim>{std::in_place, create_t{}, std::move(anim)};
-  }
-
-  static std::optional<::chima::image_anim>
-  load_from_file(chima_context chima, FILE* file, ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_image_anim anim;
-    const auto res = chima_load_image_anim_file(chima, &anim, file);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::image_anim>{std::in_place, create_t{}, std::move(anim)};
-  }
-
-public:
-  static void destroy(chima_context chima, ::chima::image_anim& anim) noexcept {
-    chima_destroy_image_anim(chima, &anim.get());
-  }
-
-public:
-  const chima_image_anim& get() const noexcept {
-    return static_cast<const chima_image_anim&>(*this);
-  }
-
-  chima_image_anim& get() noexcept {
-    return const_cast<chima_image_anim&>(std::as_const(*this).get());
-  }
-
-public:
-  chima_size image_count() const noexcept { return get().image_count; }
-
-  const chima_u32* frametimes() const noexcept { return get().frametimes; }
-
-  chima_u32* frametimes() noexcept { return get().frametimes; }
-
-#if __cplusplus >= 202002L
-  std::span<const chima_u32> frametimes_span() const noexcept {
-    return {frametimes(), image_count()};
-  }
-
-  std::span<chima_u32> frametimes_span() noexcept { return {frametimes(), image_count()}; }
-#endif
-
-#ifdef CHIMA_NO_DOWNCASTING
-  const chima_image* images() const noexcept { return static_cast<::chima::image*>(get().images); }
-
-  chima_image* images() noexcept {
-    return const_cast<chima_image*>(std::as_const(*this).images());
-  }
-
-#if __cplusplus >= 202002L
-  std::span<const chima_image> images_span() const noexcept { return {images(), image_count()}; }
-
-  std::span<chima_image> images_span() noexcept { return {images(), image_count()}; }
-#endif
-#else
-  const ::chima::image* images() const noexcept {
-    // Downcasting like this is probably violates strict aliasing
-    // But it should be fine as long as they are the same size?
-    static_assert(sizeof(::chima::image) == sizeof(::chima_image));
-    static_assert(alignof(::chima::image) == alignof(::chima_image));
-    return reinterpret_cast<::chima::image*>(get().images);
-  }
-
-  ::chima::image* images() noexcept {
-    return const_cast<::chima::image*>(std::as_const(*this).images());
-  }
-
-#if __cplusplus >= 202002L
-  std::span<const ::chima::image> images_span() const noexcept {
-    return {images(), image_count()};
-  }
-
-  std::span<::chima::image> images_span() noexcept { return {images(), image_count()}; }
-#endif
-#endif
-};
-
-CHIMA_DEFINE_DELETER(::chima::image_anim, anim) {
-  ::chima::image_anim::destroy(_chima, anim);
-}
-
-class sheet_data {
-private:
-  struct create_t {};
-
-public:
-  using deleter_type = ::chima::chima_deleter<::chima::sheet_data>;
-
-public:
-  sheet_data(create_t, chima_sheet_data data) noexcept : _data(data) {}
-
-  explicit sheet_data(chima_sheet_data data) : _data(data) { CHIMA_ASSERT(data != nullptr); }
-
-  explicit sheet_data(chima_context chima) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    chima_sheet_data data;
-    const auto res = chima_create_sheet_data(chima, &data);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-    _data = data;
-  }
-
-public:
-  static std::optional<::chima::sheet_data> create(chima_context chima,
-                                                   ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_sheet_data data;
-    const auto res = chima_create_sheet_data(chima, &data);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::sheet_data>{std::in_place, create_t{}, data};
-  }
-
-public:
-  static void destroy(chima_context, ::chima::sheet_data& data) {
-    chima_sheet_data d = data.get();
-    chima_destroy_sheet_data(d);
-    data._data = d;
-  }
-
-public:
-  sheet_data& add_image(const chima_image& image, const char* name,
-                        ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image(get(), &image, name);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_image(const chima_image& image, chima_string_view name,
-                        ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_sv(get(), &image, name);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_image(const chima_image& image, std::string_view name,
-                        ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_sv(get(), &image, ::chima::from_string_view(name));
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_images(const chima_image* images, const chima_u32* frametimes, chima_size count,
-                         const char* basename, ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_images(get(), images, frametimes, count, basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_images(const chima_image* images, const chima_u32* frametimes, chima_size count,
-                         chima_string_view basename, ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_images_sv(get(), images, frametimes, count, basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_images(const chima_image* images, const chima_u32* frametimes, chima_size count,
-                         std::string_view basename, ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_images_sv(get(), images, frametimes, count,
-                                               ::chima::from_string_view(basename));
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-public:
-  sheet_data& add_image(const ::chima::image& image, const char* name,
-                        ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image(get(), &image.get(), name);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_image(const ::chima::image& image, chima_string_view name,
-                        ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_sv(get(), &image.get(), name);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_image(const ::chima::image& image, std::string_view name,
-                        ::chima::error* err = nullptr) {
-    const auto res =
-      chima_sheet_add_image_sv(get(), &image.get(), ::chima::from_string_view(name));
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-#ifndef CHIMA_NO_DOWNCASTING
-  sheet_data& add_images(const ::chima::image* images, const chima_u32* frametimes,
-                         chima_size count, const char* basename, ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_images(get(), reinterpret_cast<const chima_image*>(images),
-                                            frametimes, count, basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_images(const ::chima::image* images, const chima_u32* frametimes,
-                         chima_size count, chima_string_view basename,
-                         ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_images_sv(get(), reinterpret_cast<const chima_image*>(images),
-                                               frametimes, count, basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_images(const ::chima::image* images, const chima_u32* frametimes,
-                         chima_size count, std::string_view basename,
-                         ::chima::error* err = nullptr) {
-    const auto res =
-      chima_sheet_add_images_sv(get(), reinterpret_cast<const chima_image*>(images), frametimes,
-                                count, ::chima::from_string_view(basename));
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-#endif
-
-public:
-  sheet_data& add_anim(const chima_image_anim* anim, const char* basename,
-                       ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_anim(get(), anim, basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_anim(const chima_image_anim* anim, chima_string_view basename,
-                       ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_anim_sv(get(), anim, basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_anim(const chima_image_anim* anim, std::string_view basename,
-                       ::chima::error* err = nullptr) {
-    const auto res =
-      chima_sheet_add_image_anim_sv(get(), anim, ::chima::from_string_view(basename));
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-public:
-  sheet_data& add_anim(const ::chima::image_anim& anim, const char* basename,
-                       ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_anim(get(), &anim.get(), basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_anim(const ::chima::image_anim& anim, chima_string_view basename,
-                       ::chima::error* err = nullptr) {
-    const auto res = chima_sheet_add_image_anim_sv(get(), &anim.get(), basename);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-  sheet_data& add_anim(const ::chima::image_anim& anim, std::string_view basename,
-                       ::chima::error* err = nullptr) {
-    const auto res =
-      chima_sheet_add_image_anim_sv(get(), &anim.get(), ::chima::from_string_view(basename));
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-    return *this;
-  }
-
-public:
-  chima_sheet_data get() const {
-    CHIMA_ASSERT(_data);
-    return _data;
-  }
-
-public:
-  operator chima_sheet_data() const { return get(); }
-
-private:
-  chima_sheet_data _data;
-};
-
-CHIMA_DEFINE_DELETER(::chima::sheet_data, data) {
-  ::chima::sheet_data::destroy(_chima, data);
-}
-
-class spritesheet : private ::chima_spritesheet {
-private:
-  struct create_t {};
-
-public:
-  using deleter_type = ::chima::chima_deleter<::chima::spritesheet>;
-
-  struct sprite : private ::chima_sprite {
-  public:
-    sprite() noexcept = default;
-
-    explicit sprite(chima_sprite spr) noexcept : chima_sprite(spr) {}
-
-    sprite(chima_string name, chima_rect rect, chima_u32 frametime) noexcept :
-        chima_sprite{name, rect, frametime} {}
-
-  public:
-    const chima_sprite& get() const noexcept { return static_cast<const chima_sprite&>(*this); }
-
-    chima_sprite& get() noexcept { return const_cast<chima_sprite&>(std::as_const(*this).get()); }
-
-  public:
-    std::string_view name() const noexcept { return ::chima::to_string_view(get().name); }
-
-    chima_rect rect() const noexcept { return get().rect; }
-
-    chima_u32 frametime() const noexcept { return get().frametime; }
-  };
-
-  struct sprite_anim : private ::chima_sprite_anim {
-  public:
-    sprite_anim() noexcept = default;
-
-    explicit sprite_anim(chima_sprite_anim anim) noexcept : chima_sprite_anim(anim) {}
-
-    sprite_anim(chima_string name, chima_size start, chima_size count) noexcept :
-        chima_sprite_anim{name, start, count} {}
-
-  public:
-    const chima_sprite_anim& get() const noexcept {
-      return static_cast<const chima_sprite_anim&>(*this);
-    }
-
-    chima_sprite_anim& get() noexcept {
-      return const_cast<chima_sprite_anim&>(std::as_const(*this).get());
-    }
-
-  public:
-    std::string_view name() const noexcept { return ::chima::to_string_view(get().name); }
-
-    std::pair<chima_size, chima_size> span_range() const noexcept {
-      return std::make_pair(get().sprite_start, get().sprite_count);
-    }
-#if __cplusplus >= 202002L
-    std::span<const chima_sprite> make_span(const chima_sprite* first) const noexcept {
-      return {first + get().sprite_start, get().sprite_count};
-    }
-
-    std::span<chima_sprite> make_span(chima_sprite* first) const noexcept {
-      return {first + get().sprite_start, get().sprite_count};
-    }
-
-    std::span<const spritesheet::sprite>
-    make_span(const spritesheet::sprite* first) const noexcept {
-      return {first + get().sprite_start, get().sprite_count};
-    }
-
-    std::span<spritesheet::sprite> make_span(spritesheet::sprite* first) const noexcept {
-      return {first + get().sprite_start, get().sprite_count};
-    }
-#endif
-  };
-
-public:
-  spritesheet(create_t, chima_spritesheet&& sheet) noexcept : chima_spritesheet(sheet) {}
-
-  explicit spritesheet(chima_spritesheet sheet) : chima_spritesheet(sheet) {
-    CHIMA_ASSERT(sheet.sprites != nullptr);
-    CHIMA_ASSERT(sheet.sprite_count > 0);
-    CHIMA_ASSERT(sheet.atlas.data != nullptr);
-    CHIMA_ASSERT(sheet.atlas.channels > 0 && sheet.atlas.channels <= 4);
-    CHIMA_ASSERT(::chima::image_bytes(sheet.atlas) > 0);
-  }
-
-  spritesheet(chima_context chima, chima_sheet_data data, chima_u32 padding,
-              const chima_color& background) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    CHIMA_THROW_IF(!data, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_gen_spritesheet(chima, &get(), data, padding, background);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-  spritesheet(chima_context chima, const char* path) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_spritesheet(chima, &get(), path);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-  spritesheet(chima_context chima, const chima_u8* buff, chima_size size) {
-    CHIMA_THROW_IF(!chima, ::chima::error(CHIMA_INVALID_VALUE));
-    const auto res = chima_load_spritesheet_mem(chima, &get(), buff, size);
-    CHIMA_THROW_IF(res != CHIMA_NO_ERROR, ::chima::error(res));
-  }
-
-#if __cplusplus >= 202002L
-  explicit spritesheet(chima_context chima, std::span<const chima_u8> data) :
-      spritesheet(chima, data.data(), data.size()) {}
-#endif
-
-public:
-  static std::optional<::chima::spritesheet>
-  make_from_data(chima_context chima, chima_sheet_data data, chima_u32 padding,
-                 const chima_color& background, ::chima::error* err = nullptr) noexcept {
-    if (!chima || !data) {
-      return std::nullopt;
-    }
-    chima_spritesheet sheet;
-    const auto res = chima_gen_spritesheet(chima, &sheet, data, padding, background);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::spritesheet>{std::in_place, create_t{}, std::move(sheet)};
-  }
-
-  static std::optional<::chima::spritesheet> load(chima_context chima, const char* path,
-                                                  ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_spritesheet sheet;
-    const auto res = chima_load_spritesheet(chima, &sheet, path);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::spritesheet>{std::in_place, create_t{}, std::move(sheet)};
-  }
-
-  static std::optional<::chima::spritesheet>
-  load_from_mem(chima_context chima, const chima_u8* buff, chima_size buff_len,
-                ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_spritesheet sheet;
-    const auto res = chima_load_spritesheet_mem(chima, &sheet, buff, buff_len);
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::spritesheet>{std::in_place, create_t{}, std::move(sheet)};
-  }
-
-#if __cplusplus >= 202002L
-  static std::optional<::chima::spritesheet>
-  load_from_mem(chima_context chima, std::span<const chima_u8> data,
-                ::chima::error* err = nullptr) noexcept {
-    if (!chima) {
-      return std::nullopt;
-    }
-    chima_spritesheet sheet;
-    const auto res = chima_load_spritesheet_mem(chima, &sheet, data.data(), data.size());
-    if (res != CHIMA_NO_ERROR) {
-      if (err) {
-        *err = res;
-      }
-      return std::nullopt;
-    }
-    return std::optional<::chima::spritesheet>{std::in_place, create_t{}, std::move(sheet)};
-  }
-#endif
-
-public:
-  static void destroy(chima_context chima, ::chima::spritesheet& sheet) noexcept {
-    chima_destroy_spritesheet(chima, &sheet.get());
-  }
-
-public:
-  const chima_spritesheet& get() const noexcept {
-    return static_cast<const chima_spritesheet&>(*this);
-  }
-
-  chima_spritesheet& get() noexcept {
-    return const_cast<chima_spritesheet&>(std::as_const(*this).get());
-  }
-
-public:
-  void write(chima_context chima, chima_image_format format, const char* path,
-             ::chima::error* err = nullptr) const {
-    const auto res = chima_write_spritesheet(chima, &get(), format, path);
-    CHIMA_FILL_ERR_OR_THROW(err, res);
-  }
-
-public:
-  chima_size sprite_count() const noexcept { return get().sprite_count; }
-
-  chima_size anim_count() const noexcept { return get().anim_count; }
-
-#ifdef CHIMA_NO_DOWNCASTING
-  const chima_image& atlas() const noexcept { return get().atlas; }
-
-  chima_image& atlas() noexcept { return const_cast<chima_image&>(std::as_const(*this).atlas()); }
-
-  const chima_sprite* sprites() const noexcept { return get().sprites; }
-
-  chima_sprite* sprites() noexcept {
-    return const_cast<chima_sprite*>(std::as_const(*this).sprites());
-  }
-
-  const chima_sprite_anim* anims() const noexcept { return get().anims; }
-
-  chima_sprite_anim* anims() noexcept {
-    return const_cast<chima_sprite_anim*>(std::as_const(*this).anims());
-  }
-
-#if __cplusplus >= 202002L
-  std::span<const chima_sprite> sprite_span() const noexcept {
-    return {sprites(), sprite_count()};
-  }
-
-  std::span<chima_sprite> sprite_span() noexcept { return {sprites(), sprite_count()}; }
-
-  std::span<const chima_sprite_anim> anim_span() const noexcept { return {anims(), anim_count()}; }
-
-  std::span<chima_sprite_anim> anim_span() noexcept { return {anims(), anim_count()}; }
-#endif
-#else
-  const ::chima::image& atlas() const noexcept {
-    // Downcasting like this is probably violates strict aliasing
-    // But it should be fine as long as they are the same size?
-    static_assert(sizeof(::chima::image) == sizeof(::chima_image));
-    static_assert(alignof(::chima::image) == alignof(::chima_image));
-    return *reinterpret_cast<const ::chima::image*>(&get().atlas);
-  }
-
-  ::chima::image& atlas() noexcept {
-    return const_cast<::chima::image&>(std::as_const(*this).atlas());
-  }
-
-  const sprite* sprites() const noexcept {
-    // Downcasting like this is probably violates strict aliasing
-    // But it should be fine as long as they are the same size?
-    static_assert(sizeof(spritesheet::sprite) == sizeof(::chima_sprite));
-    static_assert(alignof(spritesheet::sprite) == alignof(::chima_sprite));
-    return reinterpret_cast<const sprite*>(&get().sprites);
-  }
-
-  sprite* sprites() noexcept { return const_cast<sprite*>(std::as_const(*this).sprites()); }
-
-  const sprite_anim* anims() const noexcept {
-    // Downcasting like this is probably violates strict aliasing
-    // But it should be fine as long as they are the same size?
-    static_assert(sizeof(spritesheet::sprite_anim) == sizeof(::chima_sprite_anim));
-    static_assert(alignof(spritesheet::sprite_anim) == alignof(::chima_sprite_anim));
-    return reinterpret_cast<const sprite_anim*>(&get().anims);
-  }
-
-  sprite_anim* anims() noexcept { return const_cast<sprite_anim*>(std::as_const(*this).anims()); }
-
-#if __cplusplus >= 202002L
-  std::span<const sprite> sprite_span() const noexcept { return {sprites(), sprite_count()}; }
-
-  std::span<sprite> sprite_span() noexcept { return {sprites(), sprite_count()}; }
-
-  std::span<const sprite_anim> anim_span() const noexcept { return {anims(), anim_count()}; }
-
-  std::span<sprite_anim> anim_span() noexcept { return {anims(), anim_count()}; }
-#endif
-#endif
-};
-
-CHIMA_DEFINE_DELETER(::chima::spritesheet, sheet) {
-  ::chima::spritesheet::destroy(_chima, sheet);
+inline void set_alloc(const Alloc& alloc) {
+  chima_set_alloc(&alloc);
 }
 
 } // namespace chima
 
-#undef CHIMA_DEFINE_DELETER
-#endif // #define CHIMATOOLS_HPP_
+#endif // CHIMATOOLS_HPP
