@@ -47,6 +47,7 @@ message(STATUS "chimatools: Setting up version ${CHIMA_VER_STR}")
 project(chimatools VERSION ${CHIMA_VER} LANGUAGES CXX C)
 
 file(GLOB_RECURSE CHIMA_SOURCE_FILES "${CHIMA_SOURCE_DIR}/*.c")
+list(REMOVE_ITEM CHIMA_SOURCE_FILES "${CHIMA_SOURCE_DIR}/cli.c")
 set(CHIMA_INCLUDE_FILES "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.h"
                         "${CHIMA_INCLUDE_DIR}/chimatools/chimatools.hpp")
 
@@ -63,9 +64,14 @@ target_include_directories(${PROJECT_NAME} PUBLIC
                            "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>"
                            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
+add_executable(chima-cli "${CHIMA_SOURCE_DIR}/cli.c")
+target_link_libraries(chima-cli PRIVATE ${PROJECT_NAME} -lm)
+target_include_directories(chima-cli PRIVATE
+                           "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>")
+
 include(GNUInstallDirs)
 
-install(TARGETS ${PROJECT_NAME}
+install(TARGETS ${PROJECT_NAME} chima-cli
         EXPORT ${PROJECT_NAME}-config
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

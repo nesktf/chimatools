@@ -497,6 +497,24 @@ CHIMA_API chima_Spritesheet chima_create_sheet(chima_AtlasBuff atlas, chima_Imag
     }
   }
 
+  if (flags & CHIMA_SHEET_FLIP_Y) {
+    const size_t pos = chima__arena_save_offset(arena);
+    uint8_t* row_tmp = chima__arena_alloc(arena, dst_row_stride);
+    if (!row_tmp) {
+      RET_ERR(CHIMA_ERROR_OUT_OF_MEMORY);
+    }
+    for (uint32_t y = 0; y < sheet_h / 2; ++y) {
+      uint8_t* r1 = dst_base + ((size_t)y * dst_row_stride);
+      uint8_t* r2 = dst_base + ((size_t)(sheet_h - 1 - y) * dst_row_stride);
+      memcpy(row_tmp, r1, dst_row_stride);
+      memcpy(r1, r2, dst_row_stride);
+      memcpy(r2, row_tmp, dst_row_stride);
+    }
+    for (size_t i = 0; i < sprite_count; ++i) {
+      sheet->sprites[i].y = sheet_h - (sheet->sprites[i].y + sheet->sprites[i].height);
+    }
+  }
+
   return sheet;
 
 on_err:

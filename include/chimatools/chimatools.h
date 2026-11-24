@@ -113,6 +113,7 @@ typedef struct chima_Sprite {
 typedef enum chima_SheetFlags {
   CHIMA_SHEET_SQUARE_DIMS = 0x0001,
   CHIMA_SHEET_BASE2_DIMS = 0x0002,
+  CHIMA_SHEET_FLIP_Y = 0x0004,
 } chima_SheetFlags;
 
 typedef enum chima_PackMethod {
