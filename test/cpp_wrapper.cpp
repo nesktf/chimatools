@@ -201,6 +201,58 @@ static void test_atlas_and_sheet() {
   std::cout << "  [PASS] AtlasBuff and Spritesheet\n";
 }
 
+static void test_atlas_subimage() {
+  chima::Image img(8, 8, CHIMA_DEPTH_8U);
+  uint8_t* px = img.data_u8();
+  for (uint32_t y = 0; y < 8; ++y) {
+    for (uint32_t x = 0; x < 8; ++x) {
+      const size_t idx = ((size_t)y * 8 + x) * 4;
+      px[idx + 0] = static_cast<uint8_t>(x * 20);
+      px[idx + 1] = static_cast<uint8_t>(y * 20);
+      px[idx + 2] = 42;
+      px[idx + 3] = 255;
+    }
+  }
+
+  chima::AtlasBuff atlas;
+  assert(atlas.append_subimage(img, 1, 2, 3, 4, 5, "from_img") == CHIMA_OK);
+  assert(atlas.append_subimage(px, 4, 1, 4, 3, 8, CHIMA_DEPTH_8U, 6, "from_raw") == CHIMA_OK);
+  assert(atlas.append_subimage(img, 6, 0, 4, 4, 0, "oob") == CHIMA_ERROR_INVALID_ARGUMENT);
+  assert(atlas.append_subimage(px, 6, 0, 4, 4, 8, CHIMA_DEPTH_8U, 0, "oob_raw") ==
+         CHIMA_ERROR_INVALID_ARGUMENT);
+
+  chima::Spritesheet sheet(atlas, CHIMA_DEPTH_8U);
+  auto sprites = sheet.sprites();
+  assert(sprites.size() == 2);
+
+  const auto* sheet_px = static_cast<const uint8_t*>(sheet.data());
+  const uint32_t sheet_w = sheet.width();
+
+  assert(sprites[0].width == 3 && sprites[0].height == 4 && sprites[0].frametime == 5);
+  for (uint32_t dy = 0; dy < 4; ++dy) {
+    for (uint32_t dx = 0; dx < 3; ++dx) {
+      const size_t dst = (((size_t)sprites[0].y + dy) * sheet_w + (sprites[0].x + dx)) * 4;
+      assert(sheet_px[dst + 0] == static_cast<uint8_t>((1 + dx) * 20));
+      assert(sheet_px[dst + 1] == static_cast<uint8_t>((2 + dy) * 20));
+      assert(sheet_px[dst + 2] == 42);
+      assert(sheet_px[dst + 3] == 255);
+    }
+  }
+
+  assert(sprites[1].width == 4 && sprites[1].height == 3 && sprites[1].frametime == 6);
+  for (uint32_t dy = 0; dy < 3; ++dy) {
+    for (uint32_t dx = 0; dx < 4; ++dx) {
+      const size_t dst = (((size_t)sprites[1].y + dy) * sheet_w + (sprites[1].x + dx)) * 4;
+      assert(sheet_px[dst + 0] == static_cast<uint8_t>((4 + dx) * 20));
+      assert(sheet_px[dst + 1] == static_cast<uint8_t>((1 + dy) * 20));
+      assert(sheet_px[dst + 2] == 42);
+      assert(sheet_px[dst + 3] == 255);
+    }
+  }
+
+  std::cout << "  [PASS] AtlasBuff subimage\n";
+}
+
 int main() {
   std::cout << "Running C++ wrapper tests...\n";
   test_expected_monadic();
@@ -208,6 +260,7 @@ int main() {
   test_image();
   test_anim();
   test_atlas_and_sheet();
+  test_atlas_subimage();
   std::cout << "All C++ wrapper tests passed successfully!\n";
   return 0;
 }

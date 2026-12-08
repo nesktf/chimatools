@@ -879,6 +879,28 @@ public:
                                     name.size());
   }
 
+  Status append_subimage(const Image& image, uint32_t x, uint32_t y, uint32_t width,
+                         uint32_t height, uint32_t frametime = 0,
+                         std::string_view name = {}) noexcept {
+    if (name.empty()) {
+      return chima_atlas_append_subimage(_atlas, image.handle(), x, y, width, height, frametime,
+                                         nullptr);
+    }
+    return chima_atlas_append_subimagen(_atlas, image.handle(), x, y, width, height, frametime,
+                                        name.data(), name.size());
+  }
+
+  Status append_subimage(const void* data, uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+                         uint32_t src_width_stride, ImageDepth depth, uint32_t frametime = 0,
+                         std::string_view name = {}) noexcept {
+    if (name.empty()) {
+      return chima_atlas_append_subdata(_atlas, data, x, y, width, height, src_width_stride, depth,
+                                        frametime, nullptr);
+    }
+    return chima_atlas_append_subdatan(_atlas, data, x, y, width, height, src_width_stride, depth,
+                                       frametime, name.data(), name.size());
+  }
+
   Status append(const ImageAnim& anim, std::string_view basename = {}) noexcept {
     if (basename.empty()) {
       return chima_atlas_append_anim(_atlas, anim.handle(), nullptr);

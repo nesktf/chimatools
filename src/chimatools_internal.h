@@ -97,6 +97,7 @@ typedef struct chima__AtlasEntry {
   size_t name_len;
   uint32_t frametime;
   uint32_t width, height;
+  uint32_t row_stride;
   chima_ImageDepth depth;
   uint8_t channels;
   const void* data;

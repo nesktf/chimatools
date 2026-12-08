@@ -54,7 +54,8 @@ CHIMA_API void chima_atlas_clear(chima_AtlasBuff atlas) {
 }
 
 static chima_Status append_atlas_entry(chima_AtlasBuff atlas, const void* data, uint32_t width,
-                                       uint32_t height, chima_ImageDepth depth, uint32_t frametime,
+                                       uint32_t height, uint32_t row_stride,
+                                       chima_ImageDepth depth, uint32_t frametime,
                                        const char* name, size_t name_len) {
   assert(atlas);
   assert(data);
@@ -80,6 +81,7 @@ static chima_Status append_atlas_entry(chima_AtlasBuff atlas, const void* data, 
   entry->data = data;
   entry->width = width;
   entry->height = height;
+  entry->row_stride = row_stride;
   entry->depth = depth;
   entry->channels = 4;
   entry->frametime = frametime;
@@ -112,7 +114,7 @@ CHIMA_API chima_Status chima_atlas_appendn(chima_AtlasBuff atlas, chima_Image im
     name = name_buff;
     name_len = (size_t)written;
   }
-  return append_atlas_entry(atlas, CHIMA__IMAGE_DATA(image), image->width, image->height,
+  return append_atlas_entry(atlas, CHIMA__IMAGE_DATA(image), image->width, image->height, 0,
                             image->depth, frametime, name, name_len);
 }
 
@@ -147,7 +149,71 @@ CHIMA_API chima_Status chima_atlas_append_datan(chima_AtlasBuff atlas, const voi
     name_len = (size_t)written;
   }
 
-  return append_atlas_entry(atlas, data, width, height, depth, frametime, name, name_len);
+  return append_atlas_entry(atlas, data, width, height, 0, depth, frametime, name, name_len);
+}
+
+CHIMA_API chima_Status chima_atlas_append_subdata(chima_AtlasBuff atlas, const void* data,
+                                                  uint32_t x, uint32_t y, uint32_t width,
+                                                  uint32_t height, uint32_t src_width_stride,
+                                                  chima_ImageDepth depth, uint32_t frametime,
+                                                  const char* name) {
+  return chima_atlas_append_subdatan(atlas, data, x, y, width, height, src_width_stride, depth,
+                                     frametime, name, name ? strlen(name) : 0);
+}
+
+CHIMA_API chima_Status chima_atlas_append_subdatan(chima_AtlasBuff atlas, const void* data,
+                                                   uint32_t x, uint32_t y, uint32_t width,
+                                                   uint32_t height, uint32_t src_width_stride,
+                                                   chima_ImageDepth depth, uint32_t frametime,
+                                                   const char* name, size_t name_len) {
+  if (!atlas || !data || !width || !height) {
+    return CHIMA_ERROR_INVALID_ARGUMENT;
+  }
+  if (depth != CHIMA_DEPTH_8U && depth != CHIMA_DEPTH_16U && depth != CHIMA_DEPTH_32F) {
+    return CHIMA_ERROR_INVALID_ARGUMENT;
+  }
+  if (x > src_width_stride || width > src_width_stride - x) {
+    return CHIMA_ERROR_INVALID_ARGUMENT;
+  }
+
+  char name_buff[64];
+  if (!name || name_len == 0) {
+    int written = snprintf(name_buff, sizeof(name_buff), "sprite%u", atlas->count);
+    assert(written > 0);
+    name = name_buff;
+    name_len = (size_t)written;
+  }
+
+  const size_t pixel_bytes = 4 * (size_t)depth;
+  const uint8_t* sub_data =
+    (const uint8_t*)data + (((size_t)y * src_width_stride) + x) * pixel_bytes;
+
+  return append_atlas_entry(atlas, sub_data, width, height, src_width_stride, depth, frametime,
+                            name, name_len);
+}
+
+CHIMA_API chima_Status chima_atlas_append_subimage(chima_AtlasBuff atlas, chima_Image image,
+                                                   uint32_t x, uint32_t y, uint32_t width,
+                                                   uint32_t height, uint32_t frametime,
+                                                   const char* name) {
+  return chima_atlas_append_subimagen(atlas, image, x, y, width, height, frametime, name,
+                                      name ? strlen(name) : 0);
+}
+
+CHIMA_API chima_Status chima_atlas_append_subimagen(chima_AtlasBuff atlas, chima_Image image,
+                                                    uint32_t x, uint32_t y, uint32_t width,
+                                                    uint32_t height, uint32_t frametime,
+                                                    const char* name, size_t name_len) {
+  if (!atlas || !image || CHIMA_CHECK(image) != CHIMA_OK || !width || !height) {
+    return CHIMA_ERROR_INVALID_ARGUMENT;
+  }
+  if (x > image->width || width > image->width - x || y > image->height ||
+      height > image->height - y) {
+    return CHIMA_ERROR_INVALID_ARGUMENT;
+  }
+
+  return chima_atlas_append_subdatan(atlas, CHIMA__IMAGE_DATA(image), x, y, width, height,
+                                     image->width, image->depth, frametime, name, name_len);
 }
 
 CHIMA_API chima_Status chima_atlas_append_anim(chima_AtlasBuff atlas, chima_ImageAnim anim,
@@ -177,7 +243,7 @@ CHIMA_API chima_Status chima_atlas_append_animn(chima_AtlasBuff atlas, chima_Ima
     int written = snprintf(name_buff, buff_sz, "%.*s_frame%zu", (int)basename_len, basename, i);
     assert(written > 0);
     err = append_atlas_entry(atlas, anim->images[i].data, anim->images[i].width,
-                             anim->images[i].height, anim->images[i].depth,
+                             anim->images[i].height, 0, anim->images[i].depth,
                              anim->images[i].frametime, name_buff, (size_t)written);
     if (err) {
       return err;
@@ -487,7 +553,8 @@ CHIMA_API chima_Spritesheet chima_create_sheet(chima_AtlasBuff atlas, chima_Imag
     sheet->sprites[i].height = entry->height;
     sheet->sprites[i].frametime = entry->frametime;
 
-    const size_t src_row_stride = (size_t)entry->width * 4 * entry->depth;
+    const uint32_t src_stride_px = entry->row_stride ? entry->row_stride : entry->width;
+    const size_t src_row_stride = (size_t)src_stride_px * 4 * entry->depth;
     const uint8_t* src_base = entry->data;
     for (uint32_t r = 0; r < entry->height; ++r) {
       uint8_t* dst_row =

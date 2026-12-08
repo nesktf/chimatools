@@ -185,6 +185,24 @@ CHIMA_API chima_Status chima_atlas_append_datan(chima_AtlasBuff atlas, const voi
                                                 uint32_t width, uint32_t height,
                                                 chima_ImageDepth depth, uint32_t frametime,
                                                 const char* name, size_t name_len);
+CHIMA_API chima_Status chima_atlas_append_subdata(chima_AtlasBuff atlas, const void* data,
+                                                  uint32_t x, uint32_t y, uint32_t width,
+                                                  uint32_t height, uint32_t src_width_stride,
+                                                  chima_ImageDepth depth, uint32_t frametime,
+                                                  const char* name);
+CHIMA_API chima_Status chima_atlas_append_subdatan(chima_AtlasBuff atlas, const void* data,
+                                                   uint32_t x, uint32_t y, uint32_t width,
+                                                   uint32_t height, uint32_t src_width_stride,
+                                                   chima_ImageDepth depth, uint32_t frametime,
+                                                   const char* name, size_t name_len);
+CHIMA_API chima_Status chima_atlas_append_subimage(chima_AtlasBuff atlas, chima_Image image,
+                                                   uint32_t x, uint32_t y, uint32_t width,
+                                                   uint32_t height, uint32_t frametime,
+                                                   const char* name);
+CHIMA_API chima_Status chima_atlas_append_subimagen(chima_AtlasBuff atlas, chima_Image image,
+                                                    uint32_t x, uint32_t y, uint32_t width,
+                                                    uint32_t height, uint32_t frametime,
+                                                    const char* name, size_t name_len);
 CHIMA_API chima_Status chima_atlas_append_anim(chima_AtlasBuff atlas, chima_ImageAnim anim,
                                                const char* basename);
 CHIMA_API chima_Status chima_atlas_append_animn(chima_AtlasBuff atlas, chima_ImageAnim anim,
