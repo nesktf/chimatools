@@ -11,6 +11,7 @@ option(CHIMA_EMBED_GIT "Embed git info in version string" ON)
 option(CHIMA_SHARED_BUILD "Shared object build" OFF)
 option(CHIMA_BUILD_EXAMPLES "Build chimatools examples" OFF)
 option(CHIMA_BUILD_TESTS "Build chimatools tests" OFF)
+option(CHIMA_BUILD_CLI "Build chimatools CLI tools" ON)
 
 set(CHIMA_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(CHIMA_SOURCE_DIR "${CHIMA_DIR}/src")
@@ -68,20 +69,24 @@ target_include_directories(${PROJECT_NAME} PUBLIC
                            "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>"
                            "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
-add_executable(chima-write "${CHIMA_SOURCE_DIR}/cli_write.c")
-target_link_libraries(chima-write PRIVATE ${PROJECT_NAME} -lm)
-target_include_directories(chima-write PRIVATE
-                           "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>")
+set(CHIMA_INSTALL_TARGETS ${PROJECT_NAME})
+if (CHIMA_BUILD_CLI)
+  add_executable(chima-write "${CHIMA_SOURCE_DIR}/cli_write.c")
+  target_link_libraries(chima-write PRIVATE ${PROJECT_NAME} -lm)
+  target_include_directories(chima-write PRIVATE
+                             "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>")
 
-add_executable(chima-read "${CHIMA_SOURCE_DIR}/cli_read.c")
-target_link_libraries(chima-read PRIVATE ${PROJECT_NAME} -lm)
-target_include_directories(chima-read PRIVATE
-                           "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>"
-                           "$<BUILD_INTERFACE:${CHIMA_SOURCE_DIR}>")
+  add_executable(chima-read "${CHIMA_SOURCE_DIR}/cli_read.c")
+  target_link_libraries(chima-read PRIVATE ${PROJECT_NAME} -lm)
+  target_include_directories(chima-read PRIVATE
+                             "$<BUILD_INTERFACE:${CHIMA_INCLUDE_DIR}>"
+                             "$<BUILD_INTERFACE:${CHIMA_SOURCE_DIR}>")
+  list(APPEND CHIMA_INSTALL_TARGETS chima-write chima-read)
+endif()
 
 include(GNUInstallDirs)
 
-install(TARGETS ${PROJECT_NAME} chima-write chima-read
+install(TARGETS ${CHIMA_INSTALL_TARGETS}
         EXPORT ${PROJECT_NAME}-config
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
